@@ -66,9 +66,11 @@ public struct RemoteShare: Codable, Sendable {
     public var wrappedKey: String
     public var members: [ShareMember]
     public var revision: Int64
+    /// The key generation; it goes up when the owner gives the share a new key.
+    public var epoch: Int
 
     enum CodingKeys: String, CodingKey {
-        case id, owner, meta, members, revision
+        case id, owner, meta, members, revision, epoch
         case wrappedKey = "wrapped_key"
     }
 
@@ -80,7 +82,17 @@ public struct RemoteShare: Codable, Sendable {
         wrappedKey = try c.decode(String.self, forKey: .wrappedKey)
         members = try c.decodeIfPresent([ShareMember].self, forKey: .members) ?? []
         revision = try c.decodeIfPresent(Int64.self, forKey: .revision) ?? 0
+        epoch = try c.decodeIfPresent(Int.self, forKey: .epoch) ?? 0
     }
+}
+
+/// The body of POST /api/v2/shares/{id}/rekey.
+public struct ShareRekey: Encodable, Sendable {
+    public var revision: Int64
+    public var meta: String
+    public var keys: [String: String]
+    public var items: [Write]
+    public var trash: [Write]
 }
 
 public struct UserKey: Codable, Sendable {
@@ -280,9 +292,23 @@ public struct API: Sendable {
         try await call("GET", share(id) + "/sync?since=\(since)", as: SyncResponse.self)
     }
 
-    public func shareWrite(_ id: String, _ writes: [Write]) async throws -> Int64 {
-        struct Req: Encodable { let writes: [Write] }
+    /// Writes items encrypted with the key of generation `epoch`; the server refuses (409) when the share has a newer key.
+    public func shareWrite(_ id: String, epoch: Int, _ writes: [Write]) async throws -> Int64 {
+        struct Req: Encodable { let writes: [Write]; let epoch: Int }
         struct R: Decodable { let revision: Int64 }
-        return try await call("POST", share(id) + "/items", Req(writes: writes), as: R.self).revision
+        return try await call("POST", share(id) + "/items", Req(writes: writes, epoch: epoch), as: R.self).revision
+    }
+
+    public func shareTrash(_ id: String) async throws -> [TrashItem] {
+        struct R: Decodable { let items: [TrashItem] }
+        return try await call("GET", share(id) + "/trash", as: R.self).items
+    }
+
+    public func emptyShareTrash(_ id: String, _ ids: [String]) async throws {
+        _ = try await call("DELETE", share(id) + "/trash", ["ids": ids], as: Empty.self)
+    }
+
+    public func rekeyShare(_ id: String, _ rk: ShareRekey) async throws {
+        _ = try await call("POST", share(id) + "/rekey", rk, as: Empty.self)
     }
 }

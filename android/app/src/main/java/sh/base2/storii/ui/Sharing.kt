@@ -111,8 +111,8 @@ fun SharingScreen(nav: NavController) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (m in s.members) InputChip(selected = false, enabled = s.mine && !m.owner,
                             onClick = {
-                                ask = Ask("Remove ${m.username}?", "They keep anything they already copied: change those passwords if " +
-                                    "that matters.", "Remove") { vault.removeMember(s.id, m.username) }
+                                ask = Ask("Remove ${m.username}?", "The share gets a new key, so they can't read anything added later. " +
+                                    "They keep anything they already copied: change those passwords if that matters.", "Remove") { vault.removeMember(s.id, m.username) }
                             },
                             label = { Text(m.username + if (m.owner) " (owner)" else "") })
                     }

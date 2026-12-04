@@ -559,10 +559,24 @@ test('sharing with a CLI user', { timeout: 120000 }, async (t) => {
   await page.click(`[data-home="${secretId}"]`);
   await page.waitForFunction(() => document.querySelector('[data-share] ul').textContent.includes('none yet'));
   assert.doesNotMatch(run('ls'), /Family Netflix/);
+  // A shared secret deleted in the extension lands in the share's trash, which Bob sees too.
+  const [routerId] = (await msg('saveMany', { changes: [
+    { item: { kind: 'secret', type: 'password', name: 'Old router', fields: { password: 'r0uter' } }, share: item.share }] })).result;
+  await msg('delete', { ids: [routerId] });
+  assert.match(run('trash'), /Old router .*in Family/);
   page.on('dialog', (d) => d.accept());
+  await page.reload();
   await page.click(`[data-remove="${bob}"]`);
   await page.waitForFunction((b) => !document.querySelector('[data-share]').textContent.includes(b), bob);
   assert.match(run('share'), /No shares yet/);
+  // Removing him re-keyed the share; its trash came along and restores into it.
+  const trash = (await msg('trash')).result.items.find((d) => d.id === routerId);
+  assert.equal(trash?.share, item.share);
+  assert.equal(trash.share_name, 'Family');
+  assert.equal((await msg('restore', { ids: [routerId] })).result, 1);
+  const back = (await msg('items')).result.find((i) => i.id === routerId);
+  assert.equal(back?.fields.password, 'r0uter');
+  assert.equal(back.share, item.share);
   await page.close();
   await popup.close();
 });

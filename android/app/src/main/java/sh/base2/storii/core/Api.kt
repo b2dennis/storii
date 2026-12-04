@@ -46,6 +46,8 @@ data class RemoteShare(
     @SerialName("wrapped_key") val wrappedKey: String,
     val members: List<ShareMember> = emptyList(),
     val revision: Long = 0,
+    /** The key generation; it goes up when the owner gives the share a new key. */
+    val epoch: Int = 0,
 )
 
 @Serializable
@@ -89,6 +91,20 @@ private data class TrashIds(val ids: List<String>)
 
 @Serializable
 private data class Writes(val writes: List<Write>)
+
+/** Share writes name the key generation they were encrypted with (no default, so it's always sent). */
+@Serializable
+private data class ShareWrites(val writes: List<Write>, val epoch: Int)
+
+/** The body of POST /api/v2/shares/{id}/rekey. */
+@Serializable
+data class ShareRekey(
+    val revision: Long,
+    val meta: String,
+    val keys: Map<String, String>,
+    val items: List<Write>,
+    val trash: List<Write>,
+)
 
 @Serializable
 private data class RevisionResp(val revision: Long)
@@ -160,7 +176,11 @@ class Api(baseUrl: String, var token: String = "") {
         call(HttpMethod.Delete, share(id) + "/members/${esc(username)}", null, Unit.serializer())
     }
     suspend fun shareSync(id: String, since: Long) = call(HttpMethod.Get, share(id) + "/sync?since=$since", null, SyncResp.serializer())!!
-    suspend fun shareWrite(id: String, writes: List<Write>) = call(HttpMethod.Post, share(id) + "/items", Writes(writes), RevisionResp.serializer())!!.revision
+    suspend fun shareWrite(id: String, epoch: Int, writes: List<Write>) =
+        call(HttpMethod.Post, share(id) + "/items", ShareWrites(writes, epoch), RevisionResp.serializer())!!.revision
+    suspend fun shareTrash(id: String) = call(HttpMethod.Get, share(id) + "/trash", null, TrashResp.serializer())!!.items
+    suspend fun emptyShareTrash(id: String, ids: List<String>) { call(HttpMethod.Delete, share(id) + "/trash", TrashIds(ids), Unit.serializer()) }
+    suspend fun rekeyShare(id: String, rk: ShareRekey) { call(HttpMethod.Post, share(id) + "/rekey", rk, Unit.serializer()) }
 
     private fun esc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 

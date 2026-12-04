@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -150,9 +151,72 @@ func TestSharing(t *testing.T) {
 		t.Fatal("alice no longer sees it")
 	}
 
-	// Removing Bob drops the share from his vault; his own copy stays.
+	// Carol joins; a deleted shared secret lands in the share's trash.
+	_, cpub, _, _ := a.MemberKey(ctx, "carol")
+	if err := a.AddMember(ctx, sh.ID, "carol", cpub); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Refresh(ctx); err != nil || c.Items[wifi].Fields["password"] != "w" {
+		t.Fatalf("carol: %v %+v", err, c.Items[wifi])
+	}
+	old, _ := a.PutOne(ctx, "", vault.Item{Kind: vault.KindSecret, Type: vault.TypePassword, Name: "Old router",
+		Fields: map[string]string{"password": "r"}})
+	if err := a.Move(ctx, []string{old}, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Delete(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if del, _, err := c.Trash(ctx); err != nil || len(del) != 1 || del[0].ID != old || del[0].Share != sh.ID {
+		t.Fatalf("carol sees the share's trash: %+v %v", del, err)
+	}
+	oldData, oldWrapped := stA.Shares[sh.ID].Items[wifi].Data, stA.Shares[sh.ID].WrappedKey
+
+	// Removing Bob drops the share from his vault (his own copy stays) and gives the share a new key.
 	if err := a.RemoveMember(ctx, sh.ID, "bob"); err != nil {
 		t.Fatal(err)
+	}
+	if st := stA.Shares[sh.ID]; st.Epoch != 1 || st.WrappedKey == oldWrapped || st.Items[wifi].Data == oldData ||
+		a.Items[wifi].Fields["password"] != "w" {
+		t.Fatalf("not re-keyed: epoch %d", st.Epoch)
+	}
+	// Carol's device still holds the old key: writing with it is refused until she syncs.
+	upd = c.Items[wifi]
+	upd.Fields = map[string]string{"password": "w2"}
+	var ae *client.APIError
+	if _, err := c.PutOne(ctx, wifi, upd); !errors.As(err, &ae) || ae.Status != http.StatusConflict {
+		t.Fatalf("a write under the old key: %v", err)
+	}
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.PutOne(ctx, wifi, upd); err != nil {
+		t.Fatal(err)
+	}
+	// The trash came along under the new key and restores into the share.
+	del, _, err := a.Trash(ctx)
+	if err != nil || len(del) != 1 || del[0].Name != "Old router" {
+		t.Fatalf("trash after re-keying: %+v %v", del, err)
+	}
+	if err := a.Restore(ctx, del...); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Refresh(ctx); err != nil || c.ItemShare[old] != sh.ID || c.Items[old].Fields["password"] != "r" {
+		t.Fatalf("restored into the share: %v %v", err, c.ItemShare[old])
+	}
+	if left, _, _ := a.Trash(ctx); len(left) != 0 {
+		t.Fatalf("trash: %+v", left)
+	}
+	// Only the owner re-keys, and a stale revision is refused.
+	if code, _ := raw(t, http.MethodPost, e.url+"/api/v2/shares/"+sh.ID+"/rekey", c.State().Token,
+		map[string]any{"revision": 0, "meta": stA.Shares[sh.ID].Meta, "keys": map[string]string{"alice": stA.Shares[sh.ID].WrappedKey},
+			"items": []any{}, "trash": []any{}}); code != http.StatusForbidden {
+		t.Fatalf("carol re-keying: %d", code)
+	}
+	if code, _ := raw(t, http.MethodPost, e.url+"/api/v2/shares/"+sh.ID+"/rekey", stA.Token,
+		map[string]any{"revision": 0, "meta": stA.Shares[sh.ID].Meta, "keys": map[string]string{"alice": stA.Shares[sh.ID].WrappedKey},
+			"items": []any{}, "trash": []any{}}); code != http.StatusConflict {
+		t.Fatalf("stale re-key: %d", code)
 	}
 	if err := b.Refresh(ctx); err != nil {
 		t.Fatal(err)

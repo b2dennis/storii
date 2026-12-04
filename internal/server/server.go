@@ -87,6 +87,9 @@ func New(db *store.Store, cfg Config, log *slog.Logger) http.Handler {
 	mux.HandleFunc("DELETE /api/v2/shares/{id}/members/{username}", s.authed(s.removeShareMember))
 	mux.HandleFunc("GET /api/v2/shares/{id}/sync", s.authed(s.shareSync))
 	mux.HandleFunc("POST /api/v2/shares/{id}/items", s.authed(s.writeShareItems))
+	mux.HandleFunc("GET /api/v2/shares/{id}/trash", s.authed(s.shareTrash))
+	mux.HandleFunc("DELETE /api/v2/shares/{id}/trash", s.authed(s.emptyShareTrash))
+	mux.HandleFunc("POST /api/v2/shares/{id}/rekey", s.authed(s.rekeyShare))
 	go s.janitor()
 	return s.cors(mux)
 }
@@ -518,23 +521,32 @@ func (s *Server) trash(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "days": store.TrashDays})
 }
 
-// emptyTrash forgets deleted items for good: {"ids": [...]}, or all of them without a body or ids.
-func (s *Server) emptyTrash(w http.ResponseWriter, r *http.Request) {
+// trashIDs reads an optional {"ids": [...]} body; no body or no ids means all of them.
+func trashIDs(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	var req struct {
 		IDs []string `json:"ids"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body")
-		return
+		return nil, false
 	}
 	ids := []string{}
 	for _, raw := range req.IDs {
 		id, err := uuid.Parse(raw)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "item ids must be UUIDs")
-			return
+			return nil, false
 		}
 		ids = append(ids, id.String())
+	}
+	return ids, true
+}
+
+// emptyTrash forgets deleted items for good: {"ids": [...]}, or all of them without a body or ids.
+func (s *Server) emptyTrash(w http.ResponseWriter, r *http.Request) {
+	ids, ok := trashIDs(w, r)
+	if !ok {
+		return
 	}
 	if err := s.db.EmptyTrash(r.Context(), accountID(r), ids); err != nil {
 		s.internal(w, r, err)

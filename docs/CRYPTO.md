@@ -127,9 +127,15 @@ info `storii share key`) and its AAD is `storii:share-key:<share id>`. The share
 plaintext with AAD `storii:share:<share id>:item:<item id>`, so an item can't be moved between shares or into a
 personal vault by the server. `testdata/sharing.json` pins all of it.
 
-The owner adds and removes members and renames or deletes the share; every member reads and writes its items. Removing
-a member doesn't rotate the share key: they could still decrypt anything they had (and anything written later, if the
-server gave it to them), so change passwords that matter.
+The owner adds and removes members and renames or deletes the share; every member reads and writes its items and its
+trash (deleted share items keep their envelope, so restoring writes it back unchanged).
+
+When the owner removes a member, their client makes a new share key, wraps it for everyone who stays, re-encrypts the
+meta, every item and the readable trash under it, and sends it all in one request (`POST /shares/{id}/rekey`), which
+also removes the member and raises the share's `epoch`. Other members' clients see their wrapped key change and fetch
+the share again. Share writes name the epoch they were encrypted under; the server refuses ones from an older epoch, so
+a device that hasn't synced yet can't add data under the old key. The removed member keeps whatever they already had,
+so change passwords that matter, but can't read anything written after the removal, even with the old key.
 
 ## What the server can still see
 

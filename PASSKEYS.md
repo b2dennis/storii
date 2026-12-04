@@ -1,6 +1,14 @@
 # Idea list (2026-11-20): 1 password history DONE, 2 password health DONE, 3 trash/undo DONE, 4 encrypted backups DONE
 # (all clients; iOS UI not compiled, Mac asleep), 5 sharing between users DONE (Go/CLI, extension, Android, StoriiCore
-# tested live; iOS SwiftUI views not compiled, Mac away). Not done: key rotation on member removal, trash for shared items.
+# tested live; iOS SwiftUI views not compiled, Mac away). Later (2026-12-03): new share key when the owner removes
+# someone (POST /shares/{id}/rekey + epoch on writes) and trash for shared items, all clients, tested live.
+
+# Idea (2026-12-01): a Raycast extension for storii
+
+On the Mac, search secrets from Raycast and copy or paste a password, username or 2FA code. Raycast extensions are
+TypeScript run by Raycast itself and published through its free store, so this needs no Apple developer account
+(unlike the macOS app and its AutoFill provider). It could reuse the browser extension's crypto in `extension/src/lib`.
+It wouldn't help on the iPhone.
 
 # Fix first: Windows tray can't unlock (reported 2026-11-07) — FIX MADE 2026-11-12, unverified on Windows
 

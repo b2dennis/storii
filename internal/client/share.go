@@ -32,6 +32,7 @@ type ShareState struct {
 	Owner      string                `json:"owner"`
 	Meta       string                `json:"meta"`
 	WrappedKey string                `json:"wrapped_key"`
+	Epoch      int                   `json:"epoch"` // the key generation; writes name it
 	Members    []ShareMember         `json:"members"`
 	Revision   int64                 `json:"revision"`
 	Items      map[string]RemoteItem `json:"items"`
@@ -108,12 +109,42 @@ func (a *API) ShareSync(ctx context.Context, id string, since int64) (int64, []R
 	return r.Revision, r.Items, err
 }
 
-func (a *API) ShareWrite(ctx context.Context, id string, writes []Write) (int64, error) {
+// ShareWrite writes items encrypted with the key of generation epoch; the server refuses (409) when the share has a
+// newer key.
+func (a *API) ShareWrite(ctx context.Context, id string, epoch int, writes []Write) (int64, error) {
 	var r struct {
 		Revision int64 `json:"revision"`
 	}
-	err := a.call(ctx, http.MethodPost, sharePath(id)+"/items", map[string]any{"writes": writes}, &r)
+	err := a.call(ctx, http.MethodPost, sharePath(id)+"/items", map[string]any{"writes": writes, "epoch": epoch}, &r)
 	return r.Revision, err
+}
+
+func (a *API) ShareTrash(ctx context.Context, id string) ([]TrashItem, error) {
+	var r struct {
+		Items []TrashItem `json:"items"`
+	}
+	err := a.call(ctx, http.MethodGet, sharePath(id)+"/trash", nil, &r)
+	return r.Items, err
+}
+
+func (a *API) EmptyShareTrash(ctx context.Context, id string, ids []string) error {
+	if ids == nil {
+		ids = []string{}
+	}
+	return a.call(ctx, http.MethodDelete, sharePath(id)+"/trash", map[string]any{"ids": ids}, nil)
+}
+
+// ShareRekey is the body of POST /api/v2/shares/{id}/rekey.
+type ShareRekey struct {
+	Revision int64             `json:"revision"`
+	Meta     string            `json:"meta"`
+	Keys     map[string]string `json:"keys"`
+	Items    []Write           `json:"items"`
+	Trash    []Write           `json:"trash"`
+}
+
+func (a *API) RekeyShare(ctx context.Context, id string, rk ShareRekey) error {
+	return a.call(ctx, http.MethodPost, sharePath(id)+"/rekey", rk, nil)
 }
 
 // pullShares follows the shares list: new ones are fetched whole, changed ones from their revision, and shares this
@@ -134,7 +165,7 @@ func (s *State) pullShares(ctx context.Context) error {
 		if sh == nil || sh.WrappedKey != r.WrappedKey {
 			sh = &ShareState{ID: r.ID, Items: map[string]RemoteItem{}}
 		}
-		sh.Owner, sh.Meta, sh.WrappedKey, sh.Members = r.Owner, r.Meta, r.WrappedKey, r.Members
+		sh.Owner, sh.Meta, sh.WrappedKey, sh.Epoch, sh.Members = r.Owner, r.Meta, r.WrappedKey, r.Epoch, r.Members
 		if r.Revision != sh.Revision {
 			rev, items, err := s.API().ShareSync(ctx, r.ID, sh.Revision)
 			if err != nil {
@@ -225,7 +256,7 @@ func (v *Vault) writeTo(ctx context.Context, writes []Write, plain map[string]va
 			if sid == "" {
 				rev, err = v.state.API().Write(ctx, chunk)
 			} else {
-				rev, err = v.state.API().ShareWrite(ctx, sid, chunk)
+				rev, err = v.state.API().ShareWrite(ctx, sid, v.state.shareEpoch(sid), chunk)
 			}
 			if err != nil {
 				return err
@@ -413,13 +444,94 @@ func (v *Vault) AddMember(ctx context.Context, shareID, username, publicKey stri
 	return v.Refresh(ctx)
 }
 
-// RemoveMember takes someone out of a share (the owner anyone, members themselves). They keep whatever they copied
-// before; change those passwords if that matters.
+// RemoveMember takes someone out of a share (the owner anyone, members themselves). When the owner removes someone,
+// the share gets a new key, so they can't read what's added later even with a copy of the old one. They keep
+// whatever they copied before; change those passwords if that matters.
 func (v *Vault) RemoveMember(ctx context.Context, shareID, username string) error {
-	if err := v.state.API().RemoveShareMember(ctx, shareID, username); err != nil {
+	sh := v.Shares[shareID]
+	if !sh.Mine || strings.EqualFold(username, v.state.Username) {
+		if err := v.state.API().RemoveShareMember(ctx, shareID, username); err != nil {
+			return err
+		}
+		return v.Refresh(ctx)
+	}
+	for attempt := 0; ; attempt++ {
+		err := v.rekey(ctx, shareID, username)
+		var ae *APIError
+		switch {
+		case err == nil:
+			return v.Refresh(ctx)
+		case errors.As(err, &ae) && ae.Status == http.StatusConflict && attempt < 3:
+			continue // someone wrote to the share meanwhile: sync and re-encrypt again
+		case errors.As(err, &ae) && ae.Status == http.StatusNotFound && !strings.Contains(ae.Message, "share"):
+			// A server from before re-keying: just remove them.
+			if err := v.state.API().RemoveShareMember(ctx, shareID, username); err != nil {
+				return err
+			}
+			return v.Refresh(ctx)
+		default:
+			return err
+		}
+	}
+}
+
+// rekey re-encrypts a share under a new key for everyone in it but drop.
+func (v *Vault) rekey(ctx context.Context, shareID, drop string) error {
+	if err := v.Refresh(ctx); err != nil {
 		return err
 	}
-	return v.Refresh(ctx)
+	st, old := v.state.Shares[shareID], v.shareKeys[shareID]
+	if st == nil || old == nil {
+		return errors.New("no such share")
+	}
+	found := false
+	for _, m := range st.Members {
+		found = found || strings.EqualFold(m.Username, drop)
+	}
+	if !found {
+		return errors.New(drop + " isn't in this share")
+	}
+	trash, err := v.state.API().ShareTrash(ctx, shareID)
+	if err != nil {
+		return err
+	}
+	key := vault.NewShareKey()
+	rk := ShareRekey{Revision: st.Revision, Keys: map[string]string{}, Items: []Write{}, Trash: []Write{}}
+	if rk.Meta, err = vault.SealShareMeta(key, shareID, vault.ShareMeta{Name: v.Shares[shareID].Name}, nil); err != nil {
+		return err
+	}
+	for _, m := range st.Members {
+		if strings.EqualFold(m.Username, drop) {
+			continue
+		}
+		pub, err := base64.StdEncoding.DecodeString(m.PublicKey)
+		if err != nil {
+			return err
+		}
+		if rk.Keys[m.Username], err = vault.WrapShareKey(pub, shareID, key, nil, nil); err != nil {
+			return err
+		}
+	}
+	reseal := func(id, data string) (string, error) {
+		pt, err := vault.DecryptShareItem(old, shareID, id, data)
+		if err != nil {
+			return "", err
+		}
+		return vault.EncryptShareItem(key, shareID, id, pt, nil)
+	}
+	for id, ri := range st.Items {
+		data, err := reseal(id, ri.Data)
+		if err != nil {
+			return errors.New("an item in this share can't be read, so it can't get a new key; delete it first")
+		}
+		rk.Items = append(rk.Items, Write{ID: id, Data: data})
+	}
+	for _, t := range trash {
+		if data, err := reseal(t.ID, t.Data); err == nil { // unreadable trash is dropped
+			rk.Trash = append(rk.Trash, Write{ID: t.ID, Data: data})
+		}
+	}
+	return v.state.API().RekeyShare(ctx, shareID, rk)
 }
 
 // DeleteShare deletes a share with its items (owner) or leaves it (members).
@@ -517,18 +629,20 @@ func (v *Vault) Move(ctx context.Context, ids []string, shareID string) error {
 	if err := v.writeTo(ctx, puts, plain, func(string) string { return shareID }); err != nil {
 		return err
 	}
-	var personalGone []string
+	gone := map[string][]string{}
 	for _, d := range deletes {
-		if from[d.ID] == "" {
-			personalGone = append(personalGone, d.ID)
-		}
+		gone[from[d.ID]] = append(gone[from[d.ID]], d.ID)
 	}
 	if err := v.removeFrom(ctx, deletes, from); err != nil {
 		return err
 	}
-	// A moved item isn't deleted: keep it out of the personal trash, where restoring it would duplicate it.
-	if len(personalGone) > 0 {
-		_ = v.state.API().EmptyTrash(ctx, personalGone)
+	// A moved item isn't deleted: keep it out of the trash it left, where restoring it would duplicate it.
+	for sid, ids := range gone {
+		if sid == "" {
+			_ = v.state.API().EmptyTrash(ctx, ids)
+		} else {
+			_ = v.state.API().EmptyShareTrash(ctx, sid, ids)
+		}
 	}
 	return nil
 }
@@ -545,7 +659,7 @@ func (v *Vault) removeFrom(ctx context.Context, deletes []Write, from map[string
 			if sid == "" {
 				_, err = v.state.API().Write(ctx, chunk)
 			} else {
-				_, err = v.state.API().ShareWrite(ctx, sid, chunk)
+				_, err = v.state.API().ShareWrite(ctx, sid, v.state.shareEpoch(sid), chunk)
 			}
 			if err != nil {
 				return err
@@ -560,4 +674,12 @@ func (v *Vault) removeFrom(ctx context.Context, deletes []Write, from map[string
 		}
 	}
 	return nil
+}
+
+// shareEpoch is the key generation this device holds for a share.
+func (s *State) shareEpoch(sid string) int {
+	if sh := s.Shares[sid]; sh != nil {
+		return sh.Epoch
+	}
+	return 0
 }

@@ -127,7 +127,7 @@ struct ShareDetailView: View {
                         }
                     }
                 } header: { Text("People") } footer: {
-                    Text(s.mine ? "Removed people keep anything they copied before."
+                    Text(s.mine ? "Removing someone gives the share a new key. They keep anything they copied before."
                          : "Shared by \(s.owner). Leaving removes its secrets from your devices.")
                 }
                 Section {

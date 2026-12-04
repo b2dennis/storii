@@ -570,7 +570,11 @@ func cmdTrash(ctx context.Context, v *client.Vault, args []string) error {
 			if d.Kind == vault.KindSecret {
 				label = typeLabel(d.Type)
 			}
-			fmt.Printf("%s  %-9s %s  (deleted %s)\n", d.ID[:8], label, d.Name, d.DeletedAt.Local().Format("2006-01-02 15:04"))
+			where := ""
+			if d.Share != "" {
+				where = ", in " + v.Shares[d.Share].Name
+			}
+			fmt.Printf("%s  %-9s %s  (deleted %s%s)\n", d.ID[:8], label, d.Name, d.DeletedAt.Local().Format("2006-01-02 15:04"), where)
 		}
 		fmt.Printf("Deleted items are kept for %d days.\n", days)
 		return nil
@@ -604,13 +608,11 @@ func cmdTrash(ctx context.Context, v *client.Vault, args []string) error {
 		if !*yes && !confirm(fmt.Sprintf("Forget %d deleted item(s) for good?", len(sel))) {
 			return nil
 		}
-		var ids []string
+		var only []client.Deleted
 		if len(pos) > 1 {
-			for _, d := range sel {
-				ids = append(ids, d.ID)
-			}
+			only = sel
 		}
-		if err := v.EmptyTrash(ctx, ids); err != nil {
+		if err := v.EmptyTrash(ctx, only...); err != nil {
 			return err
 		}
 		fmt.Printf("Forgot %d item(s).\n", len(sel))

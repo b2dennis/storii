@@ -68,7 +68,7 @@ async function render() {
     }));
     el.querySelector('[data-cancel]')?.addEventListener('click', () => guarded(async () => { delete pending[id]; }));
     el.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => {
-      if (confirm(`Remove ${b.dataset.remove} from ${s.name}? They keep anything they already copied: change those passwords if that matters.`)) {
+      if (confirm(`Remove ${b.dataset.remove} from ${s.name}? The share gets a new key, so they can't read anything added later. They keep anything they already copied: change those passwords if that matters.`)) {
         guarded(() => call('removeMember', { id, username: b.dataset.remove }));
       }
     }));

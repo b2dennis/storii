@@ -34,6 +34,10 @@ func (s *Server) shareErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, http.StatusNotFound, "no such share")
 	case errors.Is(err, store.ErrForbidden):
 		writeErr(w, http.StatusForbidden, "only the share's owner can do that")
+	case errors.Is(err, store.ErrStale):
+		writeErr(w, http.StatusConflict, "the share changed since your last sync: sync and try again")
+	case errors.Is(err, store.ErrBadRekey):
+		writeErr(w, http.StatusBadRequest, "the new key's members or items don't match the share")
 	default:
 		s.internal(w, r, err)
 	}
@@ -222,6 +226,7 @@ func (s *Server) writeShareItems(w http.ResponseWriter, r *http.Request) {
 	id, ok := shareID(w, r)
 	var req struct {
 		Writes []store.Write `json:"writes"`
+		Epoch  *int          `json:"epoch"` // the key generation the data is encrypted for; older clients leave it out
 	}
 	if !ok || !decode(w, r, &req) {
 		return
@@ -230,10 +235,83 @@ func (s *Server) writeShareItems(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	rev, err := s.db.ApplyShare(r.Context(), accountID(r), id, req.Writes)
+	rev, err := s.db.ApplyShare(r.Context(), accountID(r), id, req.Epoch, req.Writes)
 	if err != nil {
 		s.shareErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revision": rev})
+}
+
+// shareTrash lists a share's deleted items; a member restores one by writing its data under the same id.
+func (s *Server) shareTrash(w http.ResponseWriter, r *http.Request) {
+	id, ok := shareID(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.db.ShareTrash(r.Context(), accountID(r), id)
+	if err != nil {
+		s.shareErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []store.TrashItem{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "days": store.TrashDays})
+}
+
+func (s *Server) emptyShareTrash(w http.ResponseWriter, r *http.Request) {
+	id, ok := shareID(w, r)
+	if !ok {
+		return
+	}
+	ids, ok := trashIDs(w, r)
+	if !ok {
+		return
+	}
+	if err := s.db.EmptyShareTrash(r.Context(), accountID(r), id, ids); err != nil {
+		s.shareErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// checkRekeyItems validates re-encrypted items: UUIDs, once each, with data.
+func checkRekeyItems(items []store.Write) bool {
+	seen := map[string]bool{}
+	for i, wr := range items {
+		id, err := uuid.Parse(wr.ID)
+		if err != nil || seen[id.String()] || wr.Delete || wr.Data == "" || len(wr.Data) > maxItemBytes {
+			return false
+		}
+		if _, err := base64.StdEncoding.DecodeString(wr.Data); err != nil {
+			return false
+		}
+		seen[id.String()] = true
+		items[i].ID = id.String()
+	}
+	return true
+}
+
+// rekeyShare gives a share a new key (see store.Rekey); owner only. Leaving a member out of keys removes them.
+func (s *Server) rekeyShare(w http.ResponseWriter, r *http.Request) {
+	id, ok := shareID(w, r)
+	var req store.Rekey
+	if !ok || !decode(w, r, &req) {
+		return
+	}
+	valid := validEnvelope(req.Meta, maxShareMeta) && len(req.Keys) > 0 && checkRekeyItems(req.Items) && checkRekeyItems(req.Trash)
+	for _, k := range req.Keys {
+		valid = valid && validWrappedShareKey(k)
+	}
+	if !valid {
+		writeErr(w, http.StatusBadRequest, "meta, keys, items or trash is malformed")
+		return
+	}
+	epoch, err := s.db.RekeyShare(r.Context(), accountID(r), id, req)
+	if err != nil {
+		s.shareErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"epoch": epoch})
 }

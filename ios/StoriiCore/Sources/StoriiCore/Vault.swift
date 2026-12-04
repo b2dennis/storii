@@ -51,9 +51,10 @@ public struct ShareState: Codable, Equatable, Sendable {
     public var members: [ShareMember] = []
     public var revision: Int64 = 0
     public var items: [String: RemoteItem] = [:]
+    public var epoch = 0
 
     enum CodingKeys: String, CodingKey {
-        case owner, meta, members, revision, items
+        case owner, meta, members, revision, items, epoch
         case wrappedKey = "wrapped_key"
     }
 
@@ -72,6 +73,7 @@ public struct ShareState: Codable, Equatable, Sendable {
         members = try c.decodeIfPresent([ShareMember].self, forKey: .members) ?? []
         revision = try c.decodeIfPresent(Int64.self, forKey: .revision) ?? 0
         items = try c.decodeIfPresent([String: RemoteItem].self, forKey: .items) ?? [:]
+        epoch = try c.decodeIfPresent(Int.self, forKey: .epoch) ?? 0
     }
 }
 
@@ -288,6 +290,7 @@ public final class Vault {
             sh.owner = r.owner
             sh.meta = r.meta
             sh.members = r.members
+            sh.epoch = r.epoch
             if r.revision != sh.revision {
                 let sync = try await api.shareSync(r.id, since: sh.revision)
                 if sh.revision == 0 { sh.items = [:] }
@@ -392,7 +395,7 @@ public final class Vault {
                 let chunk = Array(ws[start..<min(start + 1000, ws.count)])
                 guard let s0 = state else { throw StoriiError("Not set up") }
                 let api = API(s0.server, token: s0.token)
-                let rev = sid.isEmpty ? try await api.write(chunk) : try await api.shareWrite(sid, chunk)
+                let rev = sid.isEmpty ? try await api.write(chunk) : try await api.shareWrite(sid, epoch: s0.shares[sid]?.epoch ?? 0, chunk)
                 // Another write may have landed while this one was in flight; start from the newest state.
                 guard var s = state else { throw StoriiError("Not set up") }
                 func apply(_ m: inout [String: RemoteItem]) {
@@ -414,44 +417,59 @@ public final class Vault {
     public func put(_ id: String?, _ item: Item) async throws -> String { try await write([.put(id: id, item: item)])[0] }
 
     /// A deleted item from the server's trash, with its ciphertext so a restore puts back exactly what was there.
+    /// `share` is the share it was deleted from, "" for the personal vault.
     public struct Deleted: Identifiable, Sendable {
         public let id: String
         public let item: Item
         public let deletedAt: Date?
         let data: String
+        public var share = ""
+        public var shareName = ""
     }
 
-    /// The trash, decrypted (entries this vault key can't read are left out), and how many days it keeps items.
+    /// The trash of the vault and its shares, decrypted (entries this account can't read are left out), newest first,
+    /// and how many days it keeps items.
     public func trash() async throws -> (items: [Deleted], days: Int) {
         guard let s = state else { throw StoriiError("Not set up") }
         guard let key = vaultKey else { throw StoriiError("Locked") }
-        let t = try await API(s.server, token: s.token).trash()
+        let api = API(s.server, token: s.token)
+        let t = try await api.trash()
         let iso = ISO8601DateFormatter()
         let isoFrac = ISO8601DateFormatter()
         isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let out = t.items.compactMap { d -> Deleted? in
+        func date(_ s: String) -> Date? { isoFrac.date(from: s) ?? iso.date(from: s) }
+        var out = t.items.compactMap { d -> Deleted? in
             guard let item = try? StoriiCrypto.decryptItem(vaultKey: key, id: d.id, data: d.data) else { return nil }
-            return Deleted(id: d.id, item: item, deletedAt: isoFrac.date(from: d.deleted_at) ?? iso.date(from: d.deleted_at), data: d.data)
+            return Deleted(id: d.id, item: item, deletedAt: date(d.deleted_at), data: d.data)
         }
+        for (sid, sk) in shareKeys.sorted(by: { $0.key < $1.key }) {
+            let list: [API.TrashItem]
+            do {
+                list = try await api.shareTrash(sid)
+            } catch let e as APIError where e.status == 404 {
+                continue  // a server from before shared trash
+            }
+            for d in list {
+                guard let item = try? ShareCrypto.decryptItem(shareKey: sk, shareID: sid, id: d.id, data: d.data) else { continue }
+                out.append(Deleted(id: d.id, item: item, deletedAt: date(d.deleted_at), data: d.data, share: sid,
+                                   shareName: shareInfo[sid]?.name ?? ""))
+            }
+        }
+        out.sort { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
         return (out, t.days)
     }
 
-    /// Puts deleted items back under their ids, as they were.
+    /// Puts deleted items back under their ids, as they were, where they were deleted from.
     public func restore(_ deleted: [Deleted]) async throws {
-        guard var s = state else { throw StoriiError("Not set up") }
+        guard state != nil else { throw StoriiError("Not set up") }
         guard vaultKey != nil else { throw StoriiError("Locked") }
         defer {
             decryptAll()
             onChange?()
         }
-        let writes = deleted.map { Write(id: $0.id, data: $0.data) }
-        for start in stride(from: 0, to: writes.count, by: 1000) {
-            let chunk = Array(writes[start..<min(start + 1000, writes.count)])
-            let rev = try await API(s.server, token: s.token).write(chunk)
-            s = state ?? s
-            for w in chunk { s.items[w.id] = RemoteItem(id: w.id, data: w.data, revision: rev) }
-            try save(s)
-        }
+        var place: [String: String] = [:]
+        for d in deleted { place[d.id] = d.share }
+        try await send(deleted.map { Write(id: $0.id, data: $0.data) }) { place[$0] ?? "" }
     }
 
     /// An encrypted backup of every item, sealed with `password`.
@@ -499,10 +517,22 @@ public final class Vault {
         return writes.count
     }
 
-    /// Forgets deleted items for good: `ids`, or everything in the trash when it's empty.
-    public func emptyTrash(_ ids: [String] = []) async throws {
-        guard let s = state else { throw StoriiError("Not set up") }
-        try await API(s.server, token: s.token).emptyTrash(ids)
+    /// Forgets deleted items for good: `deleted`, or the whole trash (the vault's and the shares') when it's empty.
+    public func emptyTrash(_ deleted: [Deleted] = []) async throws {
+        let api = try api()
+        if deleted.isEmpty {
+            try await api.emptyTrash([])
+            for sid in shareKeys.keys.sorted() {
+                do {
+                    try await api.emptyShareTrash(sid, [])
+                } catch let e as APIError where e.status == 404 {}
+            }
+            return
+        }
+        for (sid, list) in Dictionary(grouping: deleted, by: \.share) {
+            let ids = list.map(\.id)
+            if sid.isEmpty { try await api.emptyTrash(ids) } else { try await api.emptyShareTrash(sid, ids) }
+        }
     }
 
     /// Deletes items; deleting a context also unlinks it from its secrets.
@@ -589,10 +619,59 @@ public final class Vault {
         try await sync()
     }
 
-    /// Takes someone out of a share. They keep whatever they copied before.
+    /// Takes someone out of a share. When the owner removes someone, the share gets a new key, so they can't read
+    /// what's added later. They keep whatever they copied before.
     public func removeMember(_ id: String, username: String) async throws {
-        try await api().removeShareMember(id, username: username)
+        let me = state?.username ?? ""
+        if shareInfo[id]?.mine != true || username.caseInsensitiveCompare(me) == .orderedSame {
+            try await api().removeShareMember(id, username: username)
+            return try await sync()
+        }
+        var attempt = 0
+        while true {
+            do {
+                try await sync()
+                try await rekey(id, dropping: username)
+                break
+            } catch let e as APIError where e.status == 409 && attempt < 3 {
+                attempt += 1  // the share changed meanwhile: sync and try again
+            } catch let e as APIError where e.status == 404 && e.message == "Server answered 404" {
+                try await api().removeShareMember(id, username: username)  // a server from before re-keying
+                break
+            }
+        }
         try await sync()
+    }
+
+    /// Re-encrypts a share, its items and its trash under a new key for everyone in it but `drop`.
+    private func rekey(_ id: String, dropping drop: String) async throws {
+        guard let st = state?.shares[id], let old = shareKeys[id] else { throw StoriiError("No such share") }
+        let isDropped = { (u: String) in u.caseInsensitiveCompare(drop) == .orderedSame }
+        guard st.members.contains(where: { isDropped($0.username) }) else { throw StoriiError("\(drop) isn't in this share") }
+        let api = try api()
+        let trash = try await api.shareTrash(id)
+        let key = StoriiCrypto.randomBytes(32)
+        func reseal(_ itemID: String, _ data: String) throws -> String {
+            try ShareCrypto.encryptRaw(shareKey: key, shareID: id, id: itemID,
+                                       plaintext: ShareCrypto.openItem(shareKey: old, shareID: id, id: itemID, data: data))
+        }
+        var rk = ShareRekey(revision: st.revision,
+                            meta: try ShareCrypto.sealMeta(shareKey: key, shareID: id, meta: ShareMeta(name: shareInfo[id]?.name ?? "")),
+                            keys: [:], items: [], trash: [])
+        for m in st.members where !isDropped(m.username) {
+            guard let pub = Data(base64Encoded: m.publicKey) else { throw StoriiError("Malformed key for \(m.username)") }
+            rk.keys[m.username] = try ShareCrypto.wrapShareKey(recipientPub: pub, shareID: id, shareKey: key)
+        }
+        for (itemID, r) in st.items.sorted(by: { $0.key < $1.key }) {
+            guard let d = r.data, let data = try? reseal(itemID, d) else {
+                throw StoriiError("An item in this share can't be read, so it can't get a new key. Delete it first.")
+            }
+            rk.items.append(Write(id: itemID, data: data))
+        }
+        for t in trash {
+            if let data = try? reseal(t.id, t.data) { rk.trash.append(Write(id: t.id, data: data)) }  // unreadable trash is dropped
+        }
+        try await api.rekeyShare(id, rk)
     }
 
     /// Deletes a share with its items (owner) or leaves it (members).
@@ -652,9 +731,10 @@ public final class Vault {
         }
         try await send(puts) { _ in shareID }
         try await send(from.keys.sorted().map { Write(id: $0, delete: true) }) { from[$0] ?? "" }
-        // A moved item isn't deleted: keep it out of the personal trash, where restoring it would duplicate it.
-        let personalGone = from.filter { $0.value.isEmpty }.map(\.key)
-        if !personalGone.isEmpty { try? await api().emptyTrash(personalGone) }
+        // A moved item isn't deleted: keep it out of the trash it left, where restoring it would duplicate it.
+        for (sid, gone) in Dictionary(grouping: from.keys, by: { from[$0] ?? "" }) {
+            if sid.isEmpty { try? await api().emptyTrash(gone) } else { try? await api().emptyShareTrash(sid, gone) }
+        }
     }
 
     private func sorted(_ f: (Item) -> Bool) -> [Entry] {

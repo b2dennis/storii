@@ -347,7 +347,9 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     delete:
       summary: Removes a member; the owner removes anyone else, members remove themselves
-      description: The share key isn't rotated; a removed member keeps whatever they saw.
+      description: >-
+        The share key isn't rotated here. Owners removing someone should use POST /api/v2/shares/{id}/rekey instead,
+        which removes them and replaces the key in one step.
       responses:
         "204": { description: Done }
         "403": { $ref: "#/components/responses/Error" }
@@ -381,6 +383,11 @@ paths:
               type: object
               required: [writes]
               properties:
+                epoch:
+                  type: integer
+                  description: >-
+                    The share key generation the data was encrypted with. When given and the share has a newer key, writes
+                    with data are refused with 409 (deletes are fine). Old clients leave it out.
                 writes:
                   type: array
                   minItems: 1
@@ -396,6 +403,75 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, properties: { revision: { type: integer, format: int64 } } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v2/shares/{id}/trash:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      summary: The share's deleted items, like /api/v2/trash; any member
+      description: Restoring is a write of the data under the same id to /api/v2/shares/{id}/items.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, data, deleted_at]
+                      properties:
+                        id: { type: string, format: uuid }
+                        data: { $ref: "#/components/schemas/Envelope" }
+                        deleted_at: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Forgets the share's deleted items for good, for every member; any member
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, items: { type: string, format: uuid }, description: Empty or absent empties the whole share trash }
+      responses:
+        "204": { description: Done }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v2/shares/{id}/rekey:
+    post:
+      summary: Replaces the share key in one step, removing the members left out of keys; owner only
+      description: >-
+        The client re-encrypts the meta, every live item and the trash it wants to keep under a new key. items must be
+        exactly the share's live items and revision its current revision, else 409 (sync and retry). trash must be a
+        subset of the share's trash; trashed items left out are forgotten. keys must include the owner. The share's
+        epoch goes up by one.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, meta, keys, items, trash]
+              properties:
+                revision: { type: integer, format: int64 }
+                meta: { $ref: "#/components/schemas/Envelope" }
+                keys:
+                  type: object
+                  description: Username to the new key wrapped for them
+                  additionalProperties: { $ref: "#/components/schemas/WrappedShareKey" }
+                items: { $ref: "#/components/schemas/RekeyItems" }
+                trash: { $ref: "#/components/schemas/RekeyItems" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { epoch: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer:
@@ -455,6 +531,14 @@ components:
     WrappedShareKey:
       type: string
       description: base64(ephemeral X25519 public key) "." Envelope, see docs/CRYPTO.md#sharing
+    RekeyItems:
+      type: array
+      items:
+        type: object
+        required: [id, data]
+        properties:
+          id: { type: string, format: uuid }
+          data: { $ref: "#/components/schemas/Envelope" }
     Share:
       type: object
       properties:
@@ -462,6 +546,7 @@ components:
         owner: { type: string }
         meta: { $ref: "#/components/schemas/Envelope" }
         revision: { type: integer, format: int64 }
+        epoch: { type: integer, description: The share key's generation; POST /rekey raises it }
         wrapped_key: { $ref: "#/components/schemas/WrappedShareKey" }
         members:
           type: array

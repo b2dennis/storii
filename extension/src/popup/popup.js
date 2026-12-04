@@ -745,7 +745,7 @@ async function renderTrash() {
     `<p class="pad muted small" style="margin:0">Deleted secrets and contexts are kept for ${t.days} days.</p>
     <div class="list">${t.items.map((d) => `<div class="item trashed" data-id="${d.id}">
       <div class="badge">${d.kind === 'context' ? '◍' : BADGE[d.type] || '?'}</div>
-      <div class="main"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.kind === 'context' ? 'Context' : TYPES[d.type] || d.type)} · deleted ${esc(when(d.deleted_at))}</div></div>
+      <div class="main"><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.kind === 'context' ? 'Context' : TYPES[d.type] || d.type)} · deleted ${esc(when(d.deleted_at))}${d.share ? ` · in ${esc(d.share_name || 'a share')}` : ''}</div></div>
       <button data-restore="${d.id}">Restore</button></div>`).join('') || '<div class="empty">Nothing deleted recently.</div>'}</div>`;
   document.getElementById('back').onclick = () => { ui.view = 'settings'; render(); };
   app.querySelectorAll('[data-restore]').forEach((b) => (b.onclick = async () => {
@@ -760,8 +760,9 @@ async function renderTrash() {
     renderTrash();
   }));
   document.getElementById('empty')?.addEventListener('click', async () => {
-    if (!confirm(`Forget ${t.items.length} deleted item(s) for good?`)) return;
-    await call('emptyTrash', {});
+    const shared = t.items.some((d) => d.share) ? ' Shared ones are gone for everyone in their share.' : '';
+    if (!confirm(`Forget ${t.items.length} deleted item(s) for good?${shared}`)) return;
+    await call('emptyTrash', { ids: t.items.map((d) => d.id) });
     renderTrash();
   });
 }

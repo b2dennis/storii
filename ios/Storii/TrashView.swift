@@ -21,7 +21,7 @@ struct TrashView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(d.item.name).fontWeight(.semibold).lineLimit(1)
-                            Text("\(d.item.isContext ? "Context" : typeLabel(d.item.type)) · deleted \(d.deletedAt?.formatted(date: .abbreviated, time: .shortened) ?? "")")
+                            Text("\(d.item.isContext ? "Context" : typeLabel(d.item.type)) · deleted \(d.deletedAt?.formatted(date: .abbreviated, time: .shortened) ?? "")\(d.share.isEmpty ? "" : " · in \(d.shareName.isEmpty ? "a share" : d.shareName)")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -41,7 +41,10 @@ struct TrashView: View {
         }
         .confirmationDialog("Empty the trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
             Button("Empty", role: .destructive) { Task { await empty() } }
-        } message: { Text("\(items?.count ?? 0) deleted item(s) will be gone for good, on every device.") }
+        } message: {
+            let shared = (items ?? []).contains { !$0.share.isEmpty } ? " Shared ones are gone for everyone in their share." : ""
+            Text("\(items?.count ?? 0) deleted item(s) will be gone for good, on every device.\(shared)")
+        }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -66,7 +69,7 @@ struct TrashView: View {
     private func empty() async {
         busy = true
         do {
-            try await model.vault.emptyTrash()
+            try await model.vault.emptyTrash(items ?? [])
             items = []
         } catch {
             self.error = error.localizedDescription

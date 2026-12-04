@@ -162,7 +162,7 @@ async function pullShares(state) {
   for (const r of list) {
     let sh = old[r.id];
     if (!sh || sh.wrapped_key !== r.wrapped_key) sh = { id: r.id, revision: 0, items: {} };
-    Object.assign(sh, { owner: r.owner, meta: r.meta, wrapped_key: r.wrapped_key, members: r.members });
+    Object.assign(sh, { owner: r.owner, meta: r.meta, wrapped_key: r.wrapped_key, epoch: r.epoch || 0, members: r.members });
     if (r.revision !== sh.revision) {
       const { revision, items: changes } = await api(state, 'GET', `/api/v2/shares/${r.id}/sync?since=${sh.revision}`);
       if (!sh.revision) sh.items = {};
@@ -337,7 +337,9 @@ async function send(state, writes) {
     for (let i = 0; i < ws.length; i += WRITE_CHUNK) {
       const chunk = ws.slice(i, i + WRITE_CHUNK).map(({ place: _, ...w }) => w);
       const path = place ? `/api/v2/shares/${place}/items` : '/api/v2/items';
-      const { revision } = await api(state, 'POST', path, { writes: chunk });
+      // A share write names the key it was encrypted with; the server refuses one made under a replaced key.
+      const body = place ? { writes: chunk, epoch: state.shares[place]?.epoch || 0 } : { writes: chunk };
+      const { revision } = await api(state, 'POST', path, body);
       const store = place ? state.shares[place].items : state.items;
       for (const w of chunk) {
         if (w.delete) delete store[w.id];
@@ -418,11 +420,62 @@ async function moveItems(ids, shareId) {
   // The new place first, so a failure halfway leaves a copy rather than nothing.
   await send(state, puts);
   await send(state, deletes);
-  // A moved item isn't deleted: keep it out of the personal trash, where restoring it would duplicate it.
-  const home = deletes.filter((d) => !d.place).map((d) => d.id);
-  if (home.length) await api(state, 'DELETE', '/api/v2/trash', { ids: home }).catch(() => {});
+  // A moved item isn't deleted: keep it out of the trash it left, where restoring it would duplicate it.
+  const gone = new Map();
+  for (const d of deletes) gone.set(d.place, [...(gone.get(d.place) || []), d.id]);
+  for (const [place, ids] of gone) {
+    await api(state, 'DELETE', place ? `/api/v2/shares/${place}/trash` : '/api/v2/trash', { ids }).catch(() => {});
+  }
   await touch();
   return out.size;
+}
+
+// The raw trash of the vault and every share this device can read ({ id, data, deleted_at, share }).
+async function allTrash(state) {
+  const { items: mine, days } = await api(state, 'GET', '/api/v2/trash');
+  const list = mine.map((t) => ({ ...t, share: '' }));
+  for (const sid of shareInfo.keys()) {
+    try {
+      const { items: theirs } = await api(state, 'GET', `/api/v2/shares/${sid}/trash`);
+      list.push(...theirs.map((t) => ({ ...t, share: sid })));
+    } catch (e) {
+      if (e.status !== 404) throw e; // a server from before shared trash
+    }
+  }
+  return { list, days };
+}
+
+// Re-encrypts a share, its items and its trash under a new key for everyone in it but `drop`, in one request.
+async function rekeyShare(id, drop) {
+  await sync();
+  await items();
+  const state = await getState();
+  const st = state.shares?.[id];
+  const old = shareInfo.get(id);
+  if (!st || !old) throw new Error('no such share');
+  if (!st.members.some((m) => m.username.toLowerCase() === drop.toLowerCase())) throw new Error(`${drop} isn't in this share`);
+  const { items: trash } = await api(state, 'GET', `/api/v2/shares/${id}/trash`);
+  const sk = share.newShareKey();
+  const body = { revision: st.revision, meta: await share.sealShareMeta(sk, id, { name: old.name }), keys: {}, items: [], trash: [] };
+  for (const m of st.members) {
+    if (m.username.toLowerCase() === drop.toLowerCase()) continue;
+    body.keys[m.username] = await share.wrapShareKey(fromB64(m.public_key), id, sk);
+  }
+  const reseal = async (itemId, data) =>
+    share.encryptShareItem(sk, id, itemId, await share.decryptShareItem(old.key, id, itemId, data));
+  for (const [itemId, it] of Object.entries(st.items || {})) {
+    try {
+      body.items.push({ id: itemId, data: await reseal(itemId, it.data) });
+    } catch {
+      throw new Error('an item in this share can\'t be read, so it can\'t get a new key; delete it first');
+    }
+  }
+  for (const t of trash) {
+    try {
+      body.trash.push({ id: t.id, data: await reseal(t.id, t.data) });
+    } catch { /* unreadable trash is dropped */ }
+  }
+  await api(state, 'POST', `/api/v2/shares/${id}/rekey`, body);
 }
 
 async function sharesList() {
@@ -872,8 +925,30 @@ const popupHandlers = {
     await api(await getState(), 'PUT', `/api/v2/shares/${id}/members/${encodeURIComponent(username)}`, { wrapped_key: wrapped });
     await sync();
   },
+  // The owner removing someone gives the share a new key, so they can't read what's added later; members leaving
+  // just go.
   async removeMember({ id, username }) {
-    await api(await getState(), 'DELETE', `/api/v2/shares/${id}/members/${encodeURIComponent(username)}`);
+    await items();
+    const state = await getState();
+    const sh = shareInfo.get(id);
+    const plain = () => api(state, 'DELETE', `/api/v2/shares/${id}/members/${encodeURIComponent(username)}`);
+    if (!sh?.mine || username.toLowerCase() === state.username.toLowerCase()) {
+      await plain();
+      return sync();
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rekeyShare(id, username);
+        break;
+      } catch (e) {
+        if (e.status === 409 && attempt < 3) continue; // the share changed meanwhile: sync and try again
+        if (e.status === 404 && e.message === 'server answered 404') { // a server from before re-keying
+          await plain();
+          break;
+        }
+        throw e;
+      }
+    }
     await sync();
   },
   // Deletes the share and its items (owner) or leaves it (members).
@@ -893,32 +968,36 @@ const popupHandlers = {
   async delete({ ids }) {
     return deleteItems(ids);
   },
-  // Deleted items the server keeps for a while, decrypted; ones this vault key can't read are left out.
+  // Deleted items the server keeps for a while, from the vault and every share, decrypted; ones this account can't
+  // read are left out.
   async trash() {
     const key = await getVaultKey();
     const state = await getState();
     if (!key || !state) throw new Error('locked');
-    const { items: list, days } = await api(state, 'GET', '/api/v2/trash');
+    await items();
+    const { list, days } = await allTrash(state);
     const out = [];
     for (const t of list) {
       try {
-        out.push({ ...(await decryptItem(key, t.id, t.data)), id: t.id, deleted_at: t.deleted_at });
+        const it = t.share
+          ? await share.decryptShareItem(shareInfo.get(t.share).key, t.share, t.id, t.data)
+          : await decryptItem(key, t.id, t.data);
+        out.push({ ...it, id: t.id, deleted_at: t.deleted_at, share: t.share, share_name: shareInfo.get(t.share)?.name });
       } catch { /* not ours to read */ }
     }
+    out.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
     await touch();
     return { items: out, days };
   },
-  // Puts deleted items back exactly as they were: the same ciphertext under the same id.
+  // Puts deleted items back exactly as they were: the same ciphertext under the same id, where they were deleted.
   async restore({ ids }) {
     const state = await getState();
     if (!(await getVaultKey()) || !state) throw new Error('locked');
-    const { items: list } = await api(state, 'GET', '/api/v2/trash');
-    const writes = list.filter((t) => ids.includes(t.id)).map((t) => ({ id: t.id, data: t.data }));
+    await items();
+    const { list } = await allTrash(state);
+    const writes = list.filter((t) => ids.includes(t.id)).map((t) => ({ id: t.id, data: t.data, place: t.share }));
     if (!writes.length) return 0;
-    const { revision } = await api(state, 'POST', '/api/v2/items', { writes });
-    for (const w of writes) state.items[w.id] = { id: w.id, data: w.data, revision };
-    await setState(state);
-    cache = null;
+    await send(state, writes);
     await touch();
     return writes.length;
   },
@@ -949,11 +1028,26 @@ const popupHandlers = {
     await touch();
     return { added: add.map(([, it]) => it.name), skipped };
   },
-  // Forgets deleted items for good: ids, or everything.
+  // Forgets deleted items for good: ids (anywhere), or everything, shares' trash included.
   async emptyTrash({ ids }) {
     const state = await getState();
     if (!(await getVaultKey()) || !state) throw new Error('locked');
-    await api(state, 'DELETE', '/api/v2/trash', { ids: ids || [] });
+    await items();
+    const places = new Map();
+    if (ids?.length) {
+      const { list } = await allTrash(state);
+      for (const t of list.filter((t) => ids.includes(t.id))) places.set(t.share, [...(places.get(t.share) || []), t.id]);
+    } else {
+      places.set('', []);
+      for (const sid of shareInfo.keys()) places.set(sid, []);
+    }
+    for (const [place, list] of places) {
+      try {
+        await api(state, 'DELETE', place ? `/api/v2/shares/${place}/trash` : '/api/v2/trash', { ids: list });
+      } catch (e) {
+        if (!(place && e.status === 404)) throw e;
+      }
+    }
   },
   async settings({ set }) {
     if (set) {

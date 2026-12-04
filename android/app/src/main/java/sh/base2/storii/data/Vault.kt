@@ -24,6 +24,7 @@ import sh.base2.storii.core.RemoteItem
 import sh.base2.storii.core.ShareCrypto
 import sh.base2.storii.core.ShareMember
 import sh.base2.storii.core.ShareMeta
+import sh.base2.storii.core.ShareRekey
 import sh.base2.storii.core.StoriiJson
 import sh.base2.storii.core.Write
 import java.io.File
@@ -54,6 +55,7 @@ data class ShareState(
     val members: List<ShareMember> = emptyList(),
     val revision: Long = 0,
     val items: Map<String, RemoteItem> = emptyMap(),
+    val epoch: Int = 0,
 )
 
 /** A share this account can open. */
@@ -228,7 +230,7 @@ class Vault(private val ctx: Context) {
         }
         return list.associate { r ->
             var sh = old[r.id]?.takeIf { it.wrappedKey == r.wrappedKey } ?: ShareState(r.owner, r.meta, r.wrappedKey)
-            sh = sh.copy(owner = r.owner, meta = r.meta, members = r.members)
+            sh = sh.copy(owner = r.owner, meta = r.meta, members = r.members, epoch = r.epoch)
             if (r.revision != sh.revision) {
                 val sync = api.shareSync(r.id, sh.revision)
                 val map = if (sh.revision == 0L) mutableMapOf() else sh.items.toMutableMap()
@@ -326,7 +328,7 @@ class Vault(private val ctx: Context) {
         for ((sid, ws) in writes.groupBy { place(it.id) }) for (chunk in ws.chunked(1000)) {
             val s = state ?: error("not set up")
             val api = Api(s.server, s.token)
-            val rev = if (sid.isEmpty()) api.write(chunk) else api.shareWrite(sid, chunk)
+            val rev = if (sid.isEmpty()) api.write(chunk) else api.shareWrite(sid, s.shares[sid]?.epoch ?: 0, chunk)
             fun apply(m: Map<String, RemoteItem>) = m.toMutableMap().also { map ->
                 for (w in chunk) if (w.delete) map.remove(w.id) else map[w.id] = RemoteItem(w.id, w.data, revision = rev)
             }
@@ -344,29 +346,44 @@ class Vault(private val ctx: Context) {
         write(changes)
     }
 
-    /** A deleted item from the server's trash, with its ciphertext so a restore puts back exactly what was there. */
-    data class Deleted(val id: String, val item: Item, val deletedAt: String, internal val data: String)
+    /**
+     * A deleted item from the server's trash, with its ciphertext so a restore puts back exactly what was there.
+     * [share] is the share it was deleted from, "" for the personal vault.
+     */
+    data class Deleted(val id: String, val item: Item, val deletedAt: String, internal val data: String,
+                       val share: String = "", val shareName: String = "")
 
-    /** The trash, decrypted (entries this vault key can't read are left out), and how many days it keeps items. */
+    /** The trash of the vault and its shares, decrypted (entries this account can't read are left out), newest first. */
     suspend fun trash(): Pair<List<Deleted>, Int> = withContext(Dispatchers.IO) {
         val s = state ?: error("not set up")
         val key = vaultKey ?: error("locked")
-        val t = Api(s.server, s.token).trash()
-        t.items.mapNotNull { d -> runCatching { Deleted(d.id, Crypto.decryptItem(key, d.id, d.data), d.deletedAt, d.data) }.getOrNull() } to t.days
+        val api = Api(s.server, s.token)
+        val t = api.trash()
+        val out = t.items.mapNotNull { d -> runCatching { Deleted(d.id, Crypto.decryptItem(key, d.id, d.data), d.deletedAt, d.data) }.getOrNull() }.toMutableList()
+        for ((sid, sk) in shareKeys) {
+            val list = try {
+                api.shareTrash(sid)
+            } catch (e: ApiException) {
+                if (e.status == 404) continue // a server from before shared trash
+                throw e
+            }
+            out += list.mapNotNull { d ->
+                runCatching {
+                    Deleted(d.id, ShareCrypto.decryptItem(sk, sid, d.id, d.data), d.deletedAt, d.data, sid, shareInfo[sid]?.name.orEmpty())
+                }.getOrNull()
+            }
+        }
+        out.sortedByDescending { it.deletedAt } to t.days
     }
 
-    /** Puts deleted items back under their ids, as they were. */
+    /** Puts deleted items back under their ids, as they were, where they were deleted from. */
     suspend fun restore(deleted: List<Deleted>) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val s = state ?: error("not set up")
+            state ?: error("not set up")
             vaultKey ?: error("locked")
-            val map = s.items.toMutableMap()
+            val place = deleted.associate { it.id to it.share }
             try {
-                for (chunk in deleted.map { Write(it.id, it.data) }.chunked(1000)) {
-                    val rev = Api(s.server, s.token).write(chunk)
-                    for (w in chunk) map[w.id] = RemoteItem(w.id, w.data, revision = rev)
-                    save(s.copy(items = map.toMap()))
-                }
+                send(deleted.map { Write(it.id, it.data) }) { place[it].orEmpty() }
             } finally {
                 decryptAll()
                 publish()
@@ -374,9 +391,22 @@ class Vault(private val ctx: Context) {
         }
     }
 
-    suspend fun emptyTrash(ids: List<String>) = withContext(Dispatchers.IO) {
-        val s = state ?: error("not set up")
-        Api(s.server, s.token).emptyTrash(ids)
+    /** Forgets deleted items for good: [deleted], or the whole trash (the vault's and the shares') when it's empty. */
+    suspend fun emptyTrash(deleted: List<Deleted>) = withContext(Dispatchers.IO) {
+        val api = api()
+        if (deleted.isEmpty()) {
+            api.emptyTrash(emptyList())
+            for (sid in shareKeys.keys) try {
+                api.emptyShareTrash(sid, emptyList())
+            } catch (e: ApiException) {
+                if (e.status != 404) throw e
+            }
+            return@withContext
+        }
+        for ((sid, list) in deleted.groupBy { it.share }) {
+            val ids = list.map { it.id }
+            if (sid.isEmpty()) api.emptyTrash(ids) else api.emptyShareTrash(sid, ids)
+        }
     }
 
     /** An encrypted backup of every item (the file's text), sealed with [password]. */
@@ -481,10 +511,59 @@ class Vault(private val ctx: Context) {
         sync()
     }
 
-    /** Takes someone out of a share. They keep whatever they copied before. */
+    /**
+     * Takes someone out of a share. When the owner removes someone, the share gets a new key, so they can't read what's
+     * added later. They keep whatever they copied before.
+     */
     suspend fun removeMember(id: String, username: String) {
-        withContext(Dispatchers.IO) { api().removeShareMember(id, username) }
+        val me = this.username
+        if (shareInfo[id]?.mine != true || username.equals(me, ignoreCase = true)) {
+            withContext(Dispatchers.IO) { api().removeShareMember(id, username) }
+            return sync()
+        }
+        var attempt = 0
+        while (true) {
+            try {
+                sync()
+                withContext(Dispatchers.IO) { mutex.withLock { rekey(id, username) } }
+                break
+            } catch (e: ApiException) {
+                when {
+                    e.status == 409 && attempt++ < 3 -> continue // the share changed meanwhile: sync and try again
+                    e.status == 404 && e.message == "server answered 404" -> { // a server from before re-keying
+                        withContext(Dispatchers.IO) { api().removeShareMember(id, username) }
+                        break
+                    }
+                    else -> throw e
+                }
+            }
+        }
         sync()
+    }
+
+    /** Re-encrypts a share, its items and its trash under a new key for everyone in it but [drop]. Callers hold the mutex. */
+    private suspend fun rekey(id: String, drop: String) {
+        val st = state?.shares?.get(id) ?: error("no such share")
+        val old = shareKeys[id] ?: error("no such share")
+        val name = shareInfo[id]?.name.orEmpty()
+        if (st.members.none { it.username.equals(drop, ignoreCase = true) }) error("$drop isn't in this share")
+        val api = api()
+        val trash = api.shareTrash(id)
+        val key = Crypto.randomBytes(32)
+        fun reseal(itemId: String, data: String) = ShareCrypto.encryptRaw(key, id, itemId, ShareCrypto.openItem(old, id, itemId, data))
+        val resealed = st.items.map { (itemId, r) ->
+            val data = runCatching { reseal(itemId, r.data!!) }
+                .getOrElse { error("An item in this share can't be read, so it can't get a new key. Delete it first.") }
+            Write(itemId, data)
+        }
+        api.rekeyShare(id, ShareRekey(
+            revision = st.revision,
+            meta = ShareCrypto.sealMeta(key, id, ShareMeta(name)),
+            keys = st.members.filterNot { it.username.equals(drop, ignoreCase = true) }
+                .associate { it.username to ShareCrypto.wrapShareKey(Crypto.unb64(it.publicKey), id, key) },
+            items = resealed,
+            trash = trash.mapNotNull { t -> runCatching { Write(t.id, reseal(t.id, t.data)) }.getOrNull() }, // unreadable trash is dropped
+        ))
     }
 
     /** Deletes a share with its items (owner) or leaves it (members). */
@@ -537,9 +616,10 @@ class Vault(private val ctx: Context) {
             try {
                 send(puts) { shareId }
                 send(from.keys.map { Write(it, delete = true) }) { from[it].orEmpty() }
-                // A moved item isn't deleted: keep it out of the personal trash, where restoring it would duplicate it.
-                val personalGone = from.filterValues { it.isEmpty() }.keys.toList()
-                if (personalGone.isNotEmpty()) runCatching { api().emptyTrash(personalGone) }
+                // A moved item isn't deleted: keep it out of the trash it left, where restoring it would duplicate it.
+                for ((sid, gone) in from.keys.groupBy { from[it].orEmpty() }) runCatching {
+                    if (sid.isEmpty()) api().emptyTrash(gone) else api().emptyShareTrash(sid, gone)
+                }
             } finally {
                 decryptAll()
                 publish()

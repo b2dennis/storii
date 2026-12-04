@@ -92,7 +92,8 @@ fun TrashScreen(nav: NavController) {
                             Text(d.item.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val kind = if (d.item.isContext) "Context" else typeLabel(d.item.type)
                             val at = runCatching { trashTime.format(Instant.parse(d.deletedAt)) }.getOrDefault(d.deletedAt)
-                            Text("$kind · deleted $at", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val where = if (d.share.isEmpty()) "" else " · in ${d.shareName.ifEmpty { "a share" }}"
+                            Text("$kind · deleted $at$where", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { run { vault.restore(listOf(d)) } }, enabled = !busy) { Text("Restore") }
                     }
@@ -104,8 +105,11 @@ fun TrashScreen(nav: NavController) {
     if (confirmEmpty) AlertDialog(
         onDismissRequest = { confirmEmpty = false },
         title = { Text("Empty the trash?") },
-        text = { Text("${items?.size ?: 0} deleted item(s) will be gone for good, on every device.") },
-        confirmButton = { TextButton(onClick = { confirmEmpty = false; run { vault.emptyTrash(emptyList()) } }) { Text("Empty") } },
+        text = {
+            val shared = if (items.orEmpty().any { it.share.isNotEmpty() }) " Shared ones are gone for everyone in their share." else ""
+            Text("${items?.size ?: 0} deleted item(s) will be gone for good, on every device.$shared")
+        },
+        confirmButton = { TextButton(onClick = { confirmEmpty = false; run { vault.emptyTrash(items.orEmpty()) } }) { Text("Empty") } },
         dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } },
     )
 }

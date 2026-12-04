@@ -133,9 +133,21 @@ import Testing
         try await alice.renameShare(family.id, name: "Household")
         try await bob.sync()
         #expect(bob.shares().map(\.name) == ["Household"])
+        // Bob deletes the note: it lands in the share's trash, which Alice sees too.
+        try await bob.delete([note])
+        try await alice.sync()
+        let deleted = try await alice.trash().items.first { $0.id == note }
+        #expect(deleted?.share == family.id && deleted?.shareName == "Household")
+
+        // Removing Bob gives the share a new key; its trash comes along and restores into it.
+        let oldKey = alice.state?.shares[family.id]?.wrappedKey
         try await alice.removeMember(family.id, username: k.username)
+        #expect(alice.state?.shares[family.id]?.epoch == 1 && alice.state?.shares[family.id]?.wrappedKey != oldKey)
         try await bob.sync()
         #expect(bob.shares().isEmpty && bob.get(note) == nil)
+        let again1 = try #require(try await alice.trash().items.first { $0.id == note })
+        try await alice.restore([again1])
+        #expect(alice.shareOf(note)?.id == family.id && alice.get(note)?.field("note") == "pw")
         try await alice.deleteShare(family.id)
         #expect(alice.shares().isEmpty && alice.get(note) == nil)
 
