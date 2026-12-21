@@ -124,7 +124,7 @@ func ParseBitwarden(data []byte) (Bitwarden, error) {
 			}
 			if code := strings.TrimSpace(l.TOTP); code != "" {
 				if t, err := bwTOTP(code, it.Name, l.Username); err == nil {
-					b.Codes = append(b.Codes, OTPRow{Name: otpName(t, it.Name), TOTP: t})
+					b.Codes = append(b.Codes, OTPRow{Name: otpName(t, it.Name), TOTP: t, URL: url})
 				} else {
 					b.Failed = append(b.Failed, it.Name+" (2FA code: "+err.Error()+")")
 				}

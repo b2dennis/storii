@@ -78,12 +78,12 @@ object Import {
     }
 
     /** Where a login is used: a web host or an Android package. */
-    private data class Site(val host: String = "", val pkg: String = "") {
+    internal data class Site(val host: String = "", val pkg: String = "") {
         val empty get() = host.isEmpty() && pkg.isEmpty()
         override fun toString() = pkg.ifEmpty { host }
     }
 
-    private fun siteOf(r: Row): Site {
+    internal fun siteOf(r: Row): Site {
         if (r.url.startsWith("android://", ignoreCase = true)) {
             return Site(pkg = r.url.substring("android://".length).substringAfterLast('@').substringBefore('/'))
         }
@@ -152,7 +152,7 @@ object Import {
         return Plan(writes, lines)
     }
 
-    private fun contextFor(ctx: Item, s: Site): Boolean {
+    internal fun contextFor(ctx: Item, s: Site): Boolean {
         if (!ctx.isContext) return false
         if (s.pkg.isNotEmpty()) return s.pkg in ctx.androidPackages
         return ctx.urls.any { Match.host(it) == s.host }

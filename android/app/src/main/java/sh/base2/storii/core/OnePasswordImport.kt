@@ -77,7 +77,7 @@ object OnePasswordImport {
                         val code = f["value"].obj()?.s("totp").orEmpty()
                         if (code.isEmpty()) continue
                         runCatching { BitwardenImport.totp(code, name, user) }
-                            .onSuccess { t -> codes += OtpImport.Row(t.issuer.ifEmpty { name.ifEmpty { t.account.ifEmpty { "2FA code" } } }, t) }
+                            .onSuccess { t -> codes += OtpImport.Row(t.issuer.ifEmpty { name.ifEmpty { t.account.ifEmpty { "2FA code" } } }, t, url) }
                             .onFailure { e -> failed += "$name (2FA code: ${e.message})" }
                     }
                 }

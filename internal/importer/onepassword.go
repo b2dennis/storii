@@ -167,7 +167,7 @@ func (b *Bitwarden) addOnePassword(it onePUXItem) {
 					continue
 				}
 				if t, err := bwTOTP(code, name, user); err == nil {
-					b.Codes = append(b.Codes, OTPRow{Name: otpName(t, name), TOTP: t})
+					b.Codes = append(b.Codes, OTPRow{Name: otpName(t, name), TOTP: t, URL: url})
 				} else {
 					b.Failed = append(b.Failed, name+" (2FA code: "+err.Error()+")")
 				}

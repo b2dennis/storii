@@ -24,6 +24,8 @@ public enum Import {
     public struct Code: Equatable, Sendable {
         public var name: String
         public var totp: TOTP
+        /// The login's website when the code came with one: that context wins over the issuer.
+        public var url: String = ""
     }
 
     public struct CardRow: Equatable, Sendable {
@@ -146,7 +148,8 @@ public enum Import {
                 plan.lines.append(Line(action: .skip, id: dup, name: r.name, site: r.totp.account))
                 continue
             }
-            let ctx = codeContext(items, [r.totp.issuer, r.name])
+            let s = site(Login(name: "", url: r.url, username: "", password: ""))
+            let ctx = (r.url.isEmpty || s.isEmpty ? nil : first({ contextFor($0, s) })) ?? codeContext(items, [r.totp.issuer, r.name])
             let id = newId()
             put(id, Item(kind: Item.kindSecret, name: r.name, type: Item.totp, contexts: ctx.map { [$0] } ?? [], fields: r.totp.fields,
                          createdAt: now, updatedAt: now))
@@ -237,18 +240,17 @@ public enum Import {
         return tld.count >= 2 && tld.allSatisfy { ("a"..."z").contains($0) }
     }
 
-    /// A context for a 2FA code: the first name that matches a context's name or its site's first label.
+    /// A context for a 2FA code: one whose name matches, or the only website whose host starts with the name
+    /// ("GitHub" → github.com). A first label several websites share ("Example": example.com, example.org) links nothing.
     static func codeContext(_ items: [String: Item], _ names: [String]) -> String? {
         func norm(_ s: String) -> String { String(s.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }) }
         for n in names {
             let want = norm(n)
             if want.isEmpty { continue }
-            if let id = items.keys.sorted().first(where: { id in
-                let c = items[id]!
-                return c.isContext && (norm(c.name) == want || c.urls.contains {
-                    norm(String(Match.host($0).prefix { $0 != "." })) == want
-                })
-            }) { return id }
+            let ids = items.keys.sorted().filter { items[$0]!.isContext }
+            if let id = ids.first(where: { norm(items[$0]!.name) == want }) { return id }
+            let byLabel = ids.filter { id in items[id]!.urls.contains { norm(String(Match.host($0).prefix { $0 != "." })) == want } }
+            if byLabel.count == 1 { return byLabel[0] }
         }
         return nil
     }

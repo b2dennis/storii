@@ -21,7 +21,8 @@ import javax.crypto.spec.SecretKeySpec
 object OtpImport {
     enum class Kind { LOGINS, AUTHY, OTP }
 
-    data class Row(val name: String, val totp: Totp)
+    /** A 2FA code. [url] is its login's website (Bitwarden, 1Password): that context wins over the issuer. */
+    data class Row(val name: String, val totp: Totp, val url: String = "")
 
     class NeedPassword : Exception("This Authy export is encrypted with your Authy backup password.")
     class WrongPassword : Exception("None of the codes could be decrypted. Is that your Authy backup password?")
@@ -147,7 +148,9 @@ object OtpImport {
                 it.isSecret && it.type == Item.TOTP && runCatching { Totp.fromFields(it.fields).fields()["secret"] }.getOrNull() == secret
             }
             if (dup != null) return@map Import.Line(Import.Action.SKIP, dup, r.name, r.totp.account)
-            val ctx = contextFor(items, listOf(r.totp.issuer, r.name))
+            val site = if (r.url.isNotEmpty()) Import.siteOf(Import.Row("", r.url, "", "", "")) else null
+            val ctx = site?.takeUnless { it.empty }?.let { s -> items.keys.sorted().firstOrNull { Import.contextFor(items.getValue(it), s) } }
+                ?: contextFor(items, listOf(r.totp.issuer, r.name))
             val item = Item(kind = Item.KIND_SECRET, type = Item.TOTP, name = r.name, fields = r.totp.fields(),
                 contexts = listOfNotNull(ctx), createdAt = now, updatedAt = now)
             val id = newId()
@@ -163,10 +166,11 @@ object OtpImport {
         for (n in names) {
             val want = norm(n)
             if (want.isEmpty()) continue
-            items.keys.sorted().firstOrNull { id ->
-                val c = items.getValue(id)
-                c.isContext && (norm(c.name) == want || c.urls.any { norm(Match.host(it).substringBefore('.')) == want })
-            }?.let { return it }
+            val ids = items.keys.sorted().filter { items.getValue(it).isContext }
+            ids.firstOrNull { norm(items.getValue(it).name) == want }?.let { return it }
+            // A first label several websites share ("Example": example.com, example.org) links nothing.
+            val byLabel = ids.filter { id -> items.getValue(id).urls.any { norm(Match.host(it).substringBefore('.')) == want } }.take(2)
+            if (byLabel.size == 1) return byLabel[0]
         }
         return null
     }

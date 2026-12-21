@@ -64,7 +64,7 @@ object BitwardenImport {
                 val code = login.s("totp").trim()
                 if (code.isNotEmpty()) {
                     runCatching { totp(code, name, login.s("username")) }
-                        .onSuccess { t -> codes += OtpImport.Row(t.issuer.ifEmpty { name.ifEmpty { t.account.ifEmpty { "2FA code" } } }, t) }
+                        .onSuccess { t -> codes += OtpImport.Row(t.issuer.ifEmpty { name.ifEmpty { t.account.ifEmpty { "2FA code" } } }, t, url) }
                         .onFailure { e -> failed += "$name (2FA code: ${e.message})" }
                 }
                 for (f in login["fido2Credentials"] as? JsonArray ?: JsonArray(emptyList())) {

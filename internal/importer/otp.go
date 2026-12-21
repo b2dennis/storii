@@ -47,6 +47,8 @@ func Detect(data []byte) string {
 type OTPRow struct {
 	Name string
 	TOTP vault.TOTP
+	// URL is the login's website when the code came with one (Bitwarden, 1Password): its context wins over the issuer.
+	URL string
 }
 
 // ErrNeedPassword is returned for Authy exports when no backup password was given.
@@ -285,7 +287,16 @@ func BuildOTP(existing map[string]vault.Item, rows []OTPRow, newID func() string
 		}
 		it := vault.Item{Kind: vault.KindSecret, Type: vault.TypeTOTP, Name: r.Name, Fields: r.TOTP.Fields(),
 			CreatedAt: now, UpdatedAt: now}
-		if c := contextForIssuer(items, r.TOTP.Issuer, r.Name); c != "" {
+		c := ""
+		if r.URL != "" {
+			if s := rowSite(Row{URL: r.URL}); s.host != "" || s.pkg != "" {
+				c = findContext(items, s)
+			}
+		}
+		if c == "" {
+			c = contextForIssuer(items, r.TOTP.Issuer, r.Name)
+		}
+		if c != "" {
 			it.Contexts = []string{c}
 		}
 		id := newID()
@@ -298,7 +309,8 @@ func BuildOTP(existing map[string]vault.Item, rows []OTPRow, newID func() string
 }
 
 // contextForIssuer finds the context an issuer belongs to: the same name, or a website whose host starts with the
-// issuer without spaces and punctuation ("GitHub" → github.com). Anything less certain is left unlinked.
+// issuer without spaces and punctuation ("GitHub" → github.com). Anything less certain is left unlinked, and so is a
+// first label that more than one website shares ("Example" with example.com and example.org).
 func contextForIssuer(items map[string]vault.Item, names ...string) string {
 	norm := func(s string) string {
 		var b strings.Builder
@@ -314,6 +326,7 @@ func contextForIssuer(items map[string]vault.Item, names ...string) string {
 		if want == "" {
 			continue
 		}
+		var byLabel []string
 		for _, id := range sortedIDs(items) {
 			c := items[id]
 			if c.Kind != vault.KindContext {
@@ -323,11 +336,14 @@ func contextForIssuer(items map[string]vault.Item, names ...string) string {
 				return id
 			}
 			for _, u := range c.URLs {
-				h := vault.Host(u)
-				if label, _, _ := strings.Cut(h, "."); label != "" && norm(label) == want {
-					return id
+				if label, _, _ := strings.Cut(vault.Host(u), "."); label != "" && norm(label) == want {
+					byLabel = append(byLabel, id)
+					break
 				}
 			}
+		}
+		if len(byLabel) == 1 {
+			return byLabel[0]
 		}
 	}
 	return ""

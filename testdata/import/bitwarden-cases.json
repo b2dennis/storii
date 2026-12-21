@@ -1,8 +1,9 @@
 {
-  "_comment": "Importing bitwarden.json (an unencrypted Bitwarden JSON export) into the vault below. Lines come in this order: logins, 2FA codes, cards, passkeys. New items get ids new-1, new-2, ... in creation order. Passkey private keys are the one in testdata/passkey.json. Shared by the Go and Kotlin tests.",
+  "_comment": "Importing bitwarden.json (an unencrypted Bitwarden JSON export) into the vault below. Lines come in this order: logins, 2FA codes, cards, passkeys. New items get ids new-1, new-2, ... in creation order. Passkey private keys are the one in testdata/passkey.json. Shared by the Go and Kotlin tests. ctx-eo (example.org) shares its first label with example.com: the Example 2FA code still links to its login's example.com.",
   "existing": {
     "ctx-gh": {"kind": "context", "name": "github.com", "context_type": "website", "urls": ["https://github.com"]},
     "sec-gh": {"kind": "secret", "name": "github.com", "type": "password", "contexts": ["ctx-gh"], "fields": {"username": "dennis", "password": "gh-pass"}},
+    "ctx-eo": {"kind": "context", "name": "example.org", "context_type": "website", "urls": ["https://example.org"]},
     "ctx-ex": {"kind": "context", "name": "example.com", "context_type": "website", "urls": ["https://example.com"]},
     "sec-card": {"kind": "secret", "name": "Visa", "type": "card", "fields": {"number": "4111111111111111"}},
     "sec-pk": {"kind": "secret", "name": "Old", "type": "passkey", "fields": {"credential_id": "ZXhpc3RpbmctY3JlZA", "rp_id": "old.example.com"}}
