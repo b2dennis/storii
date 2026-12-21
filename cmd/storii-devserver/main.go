@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
@@ -46,7 +47,11 @@ func main() {
 		Registration: true, AuthRate: 100, AuthBurst: 100}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	srv := &http.Server{Addr: *addr, Handler: h}
 	go func() { <-ctx.Done(); srv.Shutdown(context.Background()) }()
-	fmt.Printf("storii dev server on http://localhost%s (Postgres on port %d, data in %s)\n", *addr, *pgPort, *dataDir)
+	host := *addr
+	if strings.HasPrefix(host, ":") {
+		host = "localhost" + host
+	}
+	fmt.Printf("storii dev server on http://%s (Postgres on port %d, data in %s)\n", host, *pgPort, *dataDir)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintln(os.Stderr, err)
 	}

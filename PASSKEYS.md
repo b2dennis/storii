@@ -2,6 +2,8 @@
 # (all clients; iOS UI not compiled, Mac asleep), 5 sharing between users DONE (Go/CLI, extension, Android, StoriiCore
 # tested live; iOS SwiftUI views not compiled, Mac away). Later (2026-12-03): new share key when the owner removes
 # someone (POST /shares/{id}/rekey + epoch on writes) and trash for shared items, all clients, tested live.
+# 2026-12-04: change the master password in the extension (Settings), Android (Settings → Account) and iOS/macOS
+# (Settings → Account); tested live except the SwiftUI screen (Mac away).
 
 # Idea (2026-12-01): a Raycast extension for storii
 
@@ -149,6 +151,9 @@ only through the FIDO Credential Exchange flow (see Import).
   Requests with a bad Windows signature are REJECTED (the sample only logs): if every request fails with
   E_ACCESSDENIED, check VerifyCNG's blob/PSS assumptions first. Struct layouts are hand-translated from
   webauthnplugin.h/webauthn.h: the next suspect after that.
+- 2026-12-18, Windows Server 2025 (webauthn.dll 10.0.26100.33438): all WebAuthNPlugin* exports are there (final and
+  EXPERIMENTAL_ names), but WebAuthNGetApiVersionNumber() returns 1, so the plugin is probably switched off on Server.
+  Not installed or tested there (needs a self-signed cert + admin); test on a Windows 11 24H2+ client instead.
 - (was) BLOCKED on packaging (2026-11-13): WebAuthNPluginAddAuthenticator from an unpackaged exe fails with 0x80073D54
   APPMODEL_ERROR_NO_PACKAGE (tested on 25H2 26200 by another project; Bitwarden only registers from its APPX build).
   storii-tray needs package identity: a sparse package (manifest-only MSIX with windows.comServer, registered by the

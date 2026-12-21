@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -249,9 +250,15 @@ func needArgs(pos []string, n int, what string) error {
 var stdin = bufio.NewReader(os.Stdin)
 
 func prompt(label string) (string, error) {
-	fmt.Fprint(os.Stderr, label)
+	// Piped input gets no prompts on stderr, only an error when it runs out.
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Fprint(os.Stderr, label)
+	}
 	s, err := stdin.ReadString('\n')
 	if err != nil && s == "" {
+		if errors.Is(err, io.EOF) {
+			return "", fmt.Errorf("no input for %q (stdin ended)", strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(label), ":")))
+		}
 		return "", err
 	}
 	return strings.TrimRight(s, "\r\n"), nil
