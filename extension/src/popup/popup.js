@@ -91,6 +91,7 @@ async function render() {
   if (ui.view === 'settings') return renderSettings(st);
   if (ui.view === 'health') return renderHealth();
   if (ui.view === 'trash') return renderTrash();
+  if (ui.view === 'password') return renderPassword();
   return renderList(st);
 }
 
@@ -143,7 +144,7 @@ function renderSetup(register = false) {
     const pw = $('pw').value;
     if (register) {
       if (pw !== $('pw2').value) return ($('err').textContent = 'The passwords don’t match.');
-      if (pw.length < 12) return ($('err').textContent = 'Use at least 12 characters.');
+      if (weakMaster(pw)) return ($('err').textContent = 'Use at least 12 characters and three of: lowercase, uppercase, digits, symbols.');
     }
     $('go').disabled = true;
     $('err').textContent = '';
@@ -767,6 +768,45 @@ async function renderTrash() {
   });
 }
 
+// Same rule as the CLI: 12+ characters and three kinds.
+function weakMaster(pw) {
+  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
+  return [...pw].length < 12 || kinds < 3;
+}
+
+function renderPassword() {
+  app.innerHTML = header('<button class="icon" id="back">‹</button> Master password') + `<div class="form">
+    <label>Current master password<input id="cur" type="password" autocomplete="current-password"></label>
+    <label>New master password<input id="pw" type="password" autocomplete="new-password"></label>
+    <label>Repeat it<input id="pw2" type="password" autocomplete="new-password"></label>
+    <div class="muted small">Your secrets stay as they are. Every other device is logged out and needs the new password.
+      There is no way to recover it if you forget it.</div>
+    <div class="err" id="err"></div>
+    <button class="primary" id="go">Change</button></div>`;
+  const $ = (id) => document.getElementById(id);
+  $('back').onclick = () => { ui.view = 'settings'; render(); };
+  $('cur').focus();
+  $('go').onclick = async () => {
+    const pw = $('pw').value;
+    $('err').textContent = '';
+    if (weakMaster(pw)) return void ($('err').textContent = 'Use at least 12 characters and three of: lowercase, uppercase, digits, symbols.');
+    if (pw !== $('pw2').value) return void ($('err').textContent = 'The new passwords don’t match.');
+    if (pw === $('cur').value) return void ($('err').textContent = 'That’s the current password.');
+    $('go').disabled = true;
+    $('go').textContent = 'Deriving keys…';
+    try {
+      await call('changePassword', { current: $('cur').value, password: pw });
+      toast('Master password changed');
+      ui.view = 'settings';
+      render();
+    } catch (e) {
+      $('err').textContent = e.message;
+      $('go').disabled = false;
+      $('go').textContent = 'Change';
+    }
+  };
+}
+
 async function renderSettings(st) {
   const s = await call('settings', {});
   app.innerHTML = header('<button class="icon" id="back">‹</button> Settings') + `<div class="form">
@@ -781,12 +821,14 @@ async function renderSettings(st) {
     <button id="import">Import passwords from a browser…</button>
     <button id="backups">Backups…</button>
     <button id="sharing">Sharing…</button>
+    <button id="password">Change master password…</button>
     <div class="muted small">Logged in as <b>${esc(st.username)}</b> on ${esc(st.server)}.</div>
     <div class="muted small">Keyboard shortcut to fill the current page: Ctrl+Shift+L (change it in the browser’s extension shortcut settings).</div>
     <button id="out" class="danger">Log out of this browser</button></div>`;
   document.getElementById('back').onclick = () => { ui.view = 'list'; render(); };
   document.getElementById('health').onclick = () => { ui.view = 'health'; render(); };
   document.getElementById('trash').onclick = () => { ui.view = 'trash'; render(); };
+  document.getElementById('password').onclick = () => { ui.view = 'password'; render(); };
   document.getElementById('sharing').onclick = async () => {
     await chrome.tabs.create({ url: chrome.runtime.getURL('sharing/sharing.html') });
     window.close();

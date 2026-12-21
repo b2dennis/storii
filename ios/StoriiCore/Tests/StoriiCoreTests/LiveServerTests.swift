@@ -76,6 +76,32 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: b.file.path))
     }
 
+    @Test func changePassword() async throws {
+        let user = "swift-\(UUID().uuidString.prefix(8).lowercased())"
+        let a = Vault(file: tempFile())
+        try await a.login(server: server, username: user, password: "Swift-Test-Pass-1", register: true, device: "swift test")
+        let id = try await a.put(nil, .secret(Item.password, name: "Kept", fields: ["password": "same-1"]))
+        let b = Vault(file: tempFile())
+        try await b.login(server: server, username: user, password: "Swift-Test-Pass-1", register: false, device: "swift test 2")
+
+        await #expect(throws: StoriiError.self) { try await a.changePassword(current: "Wrong-Pass-123", to: "Swift-New-Pass-2") }
+        try await a.changePassword(current: "Swift-Test-Pass-1", to: "Swift-New-Pass-2")
+        // This device stays logged in and unlocks offline with the new password only.
+        a.lock()
+        await #expect(throws: StoriiError.self) { try await a.unlock(password: "Swift-Test-Pass-1") }
+        try await a.unlock(password: "Swift-New-Pass-2")
+        #expect(a.get(id)?.field("password") == "same-1")
+        try await a.sync()
+        // The other device was signed out; logging in again needs the new password.
+        await #expect(throws: (any Error).self) { try await b.sync() }
+        let c = Vault(file: tempFile())
+        await #expect(throws: (any Error).self) {
+            try await c.login(server: server, username: user, password: "Swift-Test-Pass-1", register: false, device: "swift test 3")
+        }
+        try await c.login(server: server, username: user, password: "Swift-New-Pass-2", register: false, device: "swift test 3")
+        #expect(c.get(id)?.field("password") == "same-1")
+    }
+
     @Test func sharing() async throws {
         let tag = UUID().uuidString.prefix(8).lowercased()
         let pw = "Swift-Test-Pass-1"

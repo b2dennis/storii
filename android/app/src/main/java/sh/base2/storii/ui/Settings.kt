@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.autofill.AutofillManager
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,6 +70,7 @@ fun SettingsScreen(nav: NavController, activity: FragmentActivity) {
     var lockMinutes by remember { mutableIntStateOf(StoriiApp.lockMinutes(ctx)) }
     var lockMenu by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var changing by remember { mutableStateOf(false) }
 
     // Re-check when coming back from the system settings.
     LaunchedEffect(Unit) {
@@ -159,6 +161,7 @@ fun SettingsScreen(nav: NavController, activity: FragmentActivity) {
 
             Text("Account", style = MaterialTheme.typography.titleMedium)
             Text("${s.username} on ${s.server}")
+            OutlinedButton(onClick = { changing = true }) { Text("Change master password") }
             OutlinedButton(onClick = { confirmLogout = true }) { Text("Log out of this device", color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -185,6 +188,48 @@ fun SettingsScreen(nav: NavController, activity: FragmentActivity) {
                 }) { Text("Continue") }
             },
             dismissButton = { TextButton(onClick = { bioPassword = null }) { Text("Cancel") } })
+    }
+    if (changing) {
+        var current by remember { mutableStateOf("") }
+        var pw by remember { mutableStateOf("") }
+        var pw2 by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { if (!busy) changing = false }, title = { Text("Change master password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PasswordField(current, { current = it; err = "" }, "Current master password")
+                    PasswordField(pw, { pw = it; err = "" }, "New master password")
+                    PasswordField(pw2, { pw2 = it; err = "" }, "Repeat it")
+                    Text("Your secrets stay as they are. Other devices are logged out and need the new password. " +
+                        "There is no way to recover it if you forget it.", style = MaterialTheme.typography.bodySmall)
+                    if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    err = when {
+                        weakPassword(pw) -> "Use at least 12 characters and three of: lowercase, uppercase, digits, symbols."
+                        pw != pw2 -> "The new passwords don't match."
+                        pw == current -> "That's the current password."
+                        else -> ""
+                    }
+                    if (err.isNotEmpty()) return@TextButton
+                    busy = true
+                    scope.launch {
+                        try {
+                            vault.changePassword(current, pw)
+                            changing = false
+                            Toast.makeText(ctx, "Master password changed", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            err = e.message ?: "Didn't work"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text(if (busy) "Deriving keys…" else "Change") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { changing = false }) { Text("Cancel") } })
     }
     if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false },
         title = { Text("Log out?") }, text = { Text("The local copy of the vault is removed from this device. Your secrets stay on the server.") },

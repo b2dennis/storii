@@ -106,7 +106,7 @@ fun SetupScreen(prefill: Pair<String, String>?) {
         error = when {
             server.isBlank() || username.isBlank() || password.isEmpty() -> "Fill in all fields."
             register && password != repeat -> "The passwords don't match."
-            register && password.length < 12 -> "Use at least 12 characters."
+            register && weakPassword(password) -> "Use at least 12 characters and three of: lowercase, uppercase, digits, symbols."
             else -> null
         }
         if (error != null || busy) return

@@ -213,6 +213,13 @@ public struct API: Sendable {
         try await call("POST", "/api/v2/login", ["username": username, "auth_key": authKey, "device_name": device], as: SessionResponse.self)
     }
 
+    /// A new master password: the same vault key, wrapped with the new keys. Signs out every other session.
+    public func changePassword(currentAuthKey: String, kdf: KDF, authKey: String, wrappedKey: String) async throws -> Account {
+        struct Req: Encodable { let current_auth_key: String, kdf: KDF, auth_key: String, wrapped_key: String }
+        return try await call("PUT", "/api/v2/account/password",
+                              Req(current_auth_key: currentAuthKey, kdf: kdf, auth_key: authKey, wrapped_key: wrappedKey), as: Account.self)
+    }
+
     public func register(username: String, kdf: KDF, authKey: String, wrappedKey: String, device: String) async throws -> SessionResponse {
         struct Req: Encodable {
             let username: String, kdf: KDF, auth_key: String, wrapped_key: String, device_name: String

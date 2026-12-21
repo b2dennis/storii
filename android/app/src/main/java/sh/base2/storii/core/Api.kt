@@ -150,6 +150,10 @@ class Api(baseUrl: String, var token: String = "") {
     suspend fun register(username: String, kdf: Kdf, authKey: String, wrappedKey: String, device: String) =
         call(HttpMethod.Post, "/api/v2/register", RegisterReq(username, kdf, authKey, wrappedKey, device), SessionResp.serializer())!!
 
+    /** A new master password: the same vault key, wrapped with the new keys. Signs out every other session. */
+    suspend fun changePassword(currentAuthKey: String, kdf: Kdf, authKey: String, wrappedKey: String) =
+        call(HttpMethod.Put, "/api/v2/account/password", PasswordReq(currentAuthKey, kdf, authKey, wrappedKey), Account.serializer())!!
+
     suspend fun logout() = call(HttpMethod.Post, "/api/v2/logout", null, Unit.serializer())
     suspend fun account() = call(HttpMethod.Get, "/api/v2/account", null, Account.serializer())!!
     suspend fun sync(since: Long) = call(HttpMethod.Get, "/api/v2/sync?since=$since", null, SyncResp.serializer())!!
@@ -193,6 +197,14 @@ class Api(baseUrl: String, var token: String = "") {
         }
     }
 }
+
+@Serializable
+private data class PasswordReq(
+    @SerialName("current_auth_key") val currentAuthKey: String,
+    val kdf: Kdf,
+    @SerialName("auth_key") val authKey: String,
+    @SerialName("wrapped_key") val wrappedKey: String,
+)
 
 @Serializable
 private data class RegisterReq(

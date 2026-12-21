@@ -175,6 +175,27 @@ class Vault(private val ctx: Context) {
         key
     }
 
+    /**
+     * A new master password. The vault key stays (nothing is re-encrypted, biometric unlock keeps working); the server
+     * signs out every other device.
+     */
+    suspend fun changePassword(current: String, password: String) = withContext(Dispatchers.IO) {
+        val s = state ?: error("not set up")
+        val key = vaultKey ?: error("locked")
+        val old = Crypto.deriveKeys(current, s.kdf)
+        try {
+            Crypto.unwrapVaultKey(old.wrap, s.wrappedKey)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("The current master password is wrong")
+        }
+        val kdf = Crypto.newKdf()
+        val keys = Crypto.deriveKeys(password, kdf)
+        val acct = Api(s.server, s.token).changePassword(old.authKey, kdf, keys.authKey, Crypto.wrapVaultKey(keys.wrap, key))
+        mutex.withLock {
+            state?.let { save(it.copy(kdf = acct.kdf, wrappedKey = acct.wrappedKey)) }
+        }
+    }
+
     fun unlockWithKey(key: ByteArray) {
         val s = state ?: error("not set up")
         // A key from biometrics must still open this account's vault.

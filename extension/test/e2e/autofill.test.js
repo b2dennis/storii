@@ -580,3 +580,43 @@ test('sharing with a CLI user', { timeout: 120000 }, async (t) => {
   await page.close();
   await popup.close();
 });
+
+test('change the master password', { timeout: 120000 }, async (t) => {
+  if (!up) return t.skip(`no dev server at ${SERVER}`);
+  const popup = await ctx.newPage();
+  await popup.goto(`chrome-extension://${extId}/popup/popup.html`);
+  const msg = (type, m = {}) => popup.evaluate(([type, m]) => new Promise((r) => chrome.runtime.sendMessage({ type, ...m }, (x) => r(x))), [type, m]);
+  if (!(await msg('status')).result.unlocked) await msg('unlock', { password: MASTER });
+  await popup.reload();
+  const before = (await msg('items')).result.length;
+  const NEW = 'E2E-new-master-pass-3';
+  await popup.click('#settings');
+  await popup.click('#password');
+  await popup.fill('#cur', 'not-the-password-1A');
+  await popup.fill('#pw', 'short');
+  await popup.fill('#pw2', 'short');
+  await popup.click('#go');
+  assert.match(await popup.textContent('#err'), /12 characters/);
+  await popup.fill('#pw', NEW);
+  await popup.fill('#pw2', NEW);
+  await popup.click('#go');
+  await popup.waitForFunction(() => document.getElementById('err')?.textContent);
+  assert.match(await popup.textContent('#err'), /current master password is wrong/);
+  await popup.fill('#cur', MASTER);
+  await popup.click('#go');
+  await popup.waitForSelector('#password'); // back in settings
+  // The old password no longer unlocks; the new one does, and the vault is unchanged.
+  await msg('lock');
+  assert.match((await msg('unlock', { password: MASTER })).error, /wrong master password/);
+  assert.ok(!(await msg('unlock', { password: NEW })).error);
+  assert.equal((await msg('items')).result.length, before);
+  // The CLI logs in with the new password only.
+  const cli = process.env.STORII_E2E_CLI;
+  if (cli) {
+    const login = (pw) => execFileSync(cli, ['login', '--server', SERVER, '--user', USER], {
+      env: { ...process.env, STORII_STATE: join(mkdtempSync(join(tmpdir(), 'storii-')), 'state.json'), STORII_PASSWORD: pw }, stdio: 'pipe' });
+    assert.throws(() => login(MASTER));
+    login(NEW);
+  }
+  await popup.close();
+});

@@ -235,6 +235,25 @@ public final class Vault {
         return key
     }
 
+    /// A new master password. The vault key stays, so nothing is re-encrypted and Face ID unlock keeps working; the
+    /// server signs out every other device.
+    public func changePassword(current: String, to password: String) async throws {
+        guard let s = state else { throw StoriiError("Not set up") }
+        guard let key = vaultKey else { throw StoriiError("Locked") }
+        let old = try await Self.derive(current, s.kdf)
+        guard (try? StoriiCrypto.unwrapVaultKey(wrap: old.wrap, wrapped: s.wrappedKey)) != nil else {
+            throw StoriiError("The current master password is wrong")
+        }
+        let kdf = KDF.new()
+        let keys = try await Self.derive(password, kdf)
+        let acct = try await API(s.server, token: s.token).changePassword(
+            currentAuthKey: old.authKey, kdf: kdf, authKey: keys.authKey, wrappedKey: StoriiCrypto.wrapVaultKey(wrap: keys.wrap, vaultKey: key))
+        guard var now = state else { return }
+        now.kdf = acct.kdf
+        now.wrappedKey = acct.wrappedKey
+        try save(now)
+    }
+
     /// Unlocks with a vault key kept for Face ID. It must still open this account's vault.
     public func unlock(key: Data) throws {
         guard let s = state else { throw StoriiError("Not set up") }

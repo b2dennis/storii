@@ -270,6 +270,29 @@ async function unlock({ password }) {
   sync().catch(() => {});
 }
 
+// A new master password: the vault key stays, so nothing is re-encrypted; only its wrapping and the login key change.
+// The server signs out every other device. Quick unlock keeps working (it wraps the vault key itself).
+async function changePassword({ current, password }) {
+  const state = await getState();
+  if (!state) throw new Error('not set up');
+  const vaultKey = await getVaultKey();
+  if (!vaultKey) throw new Error('locked');
+  const old = await deriveKeys(current, state.kdf);
+  try {
+    await unwrapVaultKey(old.wrap, state.wrapped_key);
+  } catch {
+    throw new Error('the current master password is wrong');
+  }
+  const kdf = newKdf();
+  const keys = await deriveKeys(password, kdf);
+  const acct = await api(state, 'PUT', '/api/v2/account/password', {
+    current_auth_key: toB64(old.auth), kdf, auth_key: toB64(keys.auth), wrapped_key: await wrapVaultKey(keys.wrap, vaultKey),
+  });
+  const now = await getState();
+  await setState({ ...now, kdf: acct.kdf, wrapped_key: acct.wrapped_key });
+  await touch();
+}
+
 // Quick unlock: a passkey for this extension (Windows Hello, Touch ID, a phone or a security key) whose WebAuthn PRF
 // output wraps the vault key. The popup runs the ceremony and hands over the 32-byte PRF output; the wrapped key
 // stays in this browser's storage and is useless without the authenticator.
@@ -875,6 +898,7 @@ const popupHandlers = {
   lock,
   logout,
   sync,
+  changePassword,
   async items() {
     const all = await items();
     if (!all) throw new Error('locked');
