@@ -26,7 +26,7 @@ object BitwardenImport {
         val passkeys: List<PasskeyRow>,
         /** Entries storii couldn't read, with the reason in brackets. */
         val failed: List<String>,
-        /** Secure notes (only from a credential transfer so far). */
+        /** Secure notes. */
         val notes: List<NoteRow> = emptyList(),
     ) {
         val count get() = logins.size + codes.size + cards.size + passkeys.size + notes.size
@@ -51,6 +51,7 @@ object BitwardenImport {
         val cards = mutableListOf<CardRow>()
         val passkeys = mutableListOf<PasskeyRow>()
         val failed = mutableListOf<String>()
+        val notes = mutableListOf<NoteRow>()
         for (e in root["items"] as? JsonArray ?: JsonArray(emptyList())) {
             val it = e.obj() ?: continue
             val name = it.s("name")
@@ -76,6 +77,8 @@ object BitwardenImport {
                     }.onSuccess { fields -> passkeys += PasskeyRow(c.s("rpName").ifEmpty { c.s("rpId") }, fields) }
                         .onFailure { e -> failed += "$name (passkey: ${e.message})" }
                 }
+            } else if (type == "2") {
+                noteRow(name, it.s("notes"))?.let { n -> notes += n }
             } else if (type == "3" && card != null) {
                 val m = card.s("expMonth")
                 val y = card.s("expYear")
@@ -83,7 +86,15 @@ object BitwardenImport {
                     if (m.isNotEmpty() && y.isNotEmpty()) Card.normalizeExpiry("$m/$y") else "", card.s("code").trim(), it.s("notes").trim())
             }
         }
-        return Parsed(logins, codes, cards, passkeys, failed)
+        return Parsed(logins, codes, cards, passkeys, failed, notes)
+    }
+
+    /** A secure note, unless it has neither a name nor text. */
+    internal fun noteRow(name: String, text: String): NoteRow? {
+        val n = name.trim()
+        val t = text.trim()
+        if (n.isEmpty() && t.isEmpty()) return null
+        return NoteRow(n.ifEmpty { "Note" }, t)
     }
 
     /** A login's 2FA field: an otpauth:// URI or a bare base32 secret (Steam codes aren't supported). */

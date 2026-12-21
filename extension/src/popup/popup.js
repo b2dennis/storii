@@ -1,6 +1,6 @@
 import { totpFromFields, totpFields, totpCode, totpRemaining, parseOtpauth } from '../lib/totp.js';
 import { host as hostOf, contextMatches } from '../lib/match.js';
-import { checkHealth, pwned } from '../lib/health.js';
+import { checkHealth, pwned, weakMaster, WEAK_MASTER_HINT } from '../lib/health.js';
 import { cardBrand, cardDigits, cardMasked, cardValid, normalizeExpiry } from '../lib/card.js';
 
 const app = document.getElementById('app');
@@ -144,7 +144,7 @@ function renderSetup(register = false) {
     const pw = $('pw').value;
     if (register) {
       if (pw !== $('pw2').value) return ($('err').textContent = 'The passwords don’t match.');
-      if (weakMaster(pw)) return ($('err').textContent = 'Use at least 12 characters and three of: lowercase, uppercase, digits, symbols.');
+      if (weakMaster(pw)) return ($('err').textContent = WEAK_MASTER_HINT);
     }
     $('go').disabled = true;
     $('err').textContent = '';
@@ -768,11 +768,6 @@ async function renderTrash() {
   });
 }
 
-// Same rule as the CLI: 12+ characters and three kinds.
-function weakMaster(pw) {
-  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
-  return [...pw].length < 12 || kinds < 3;
-}
 
 function renderPassword() {
   app.innerHTML = header('<button class="icon" id="back">‹</button> Master password') + `<div class="form">
@@ -789,7 +784,7 @@ function renderPassword() {
   $('go').onclick = async () => {
     const pw = $('pw').value;
     $('err').textContent = '';
-    if (weakMaster(pw)) return void ($('err').textContent = 'Use at least 12 characters and three of: lowercase, uppercase, digits, symbols.');
+    if (weakMaster(pw)) return void ($('err').textContent = WEAK_MASTER_HINT);
     if (pw !== $('pw2').value) return void ($('err').textContent = 'The new passwords don’t match.');
     if (pw === $('cur').value) return void ($('err').textContent = 'That’s the current password.');
     $('go').disabled = true;

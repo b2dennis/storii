@@ -9,12 +9,27 @@
     {"password": "abcdefghijk", "weak": false},
     {"password": "12345678901234", "weak": true},
     {"password": "1234567890123456", "weak": false},
-    {"password": "Password1!", "weak": false},
+    {"password": "Password1!", "weak": true},
     {"password": "Tr0ub4dor&3", "weak": false},
     {"password": "correct horse battery staple", "weak": false},
     {"password": "Zürich24", "weak": false},
     {"password": "zürichsee", "weak": false},
-    {"password": "züri", "weak": true}
+    {"password": "züri", "weak": true},
+    {"password": "P@ssw0rd2024!", "weak": true},
+    {"password": "#Welcome2025", "weak": true},
+    {"password": "Qwertz123456", "weak": true},
+    {"password": "Passwordless-Kale-7", "weak": false},
+    {"password": "Hunter-Tigger-9", "weak": false}
+  ],
+  "master": [
+    {"password": "Short1!", "weak": true},
+    {"password": "alllowercaseletters", "weak": true},
+    {"password": "Correct horse 42", "weak": false},
+    {"password": "correct horse battery", "weak": true},
+    {"password": "Password123!", "weak": true},
+    {"password": "Passw0rd2024", "weak": true},
+    {"password": "1Summer-2024!", "weak": true},
+    {"password": "Zürich-Lake-42", "weak": false}
   ],
   "items": {
     "a": {"kind": "secret", "type": "password", "name": "A", "fields": {"password": "Shared-Secret-42"}},

@@ -344,6 +344,7 @@ public static class Import
                     catch (StoriiException e) { p.Failed.Add($"{name} (passkey: {e.Message})"); }
                 }
             }
+            else if (type == "2") AddNote(p, name, S(it, "notes"));
             else if (type == "3" && card is not null)
             {
                 var (m, y) = (S(card, "expMonth"), S(card, "expYear"));
@@ -352,6 +353,14 @@ public static class Import
             }
         }
         return p;
+    }
+
+    /// <summary>A secure note, unless it has neither a name nor text.</summary>
+    static void AddNote(Parsed p, string name, string text)
+    {
+        (name, text) = (name.Trim(), text.Trim());
+        if (name == "" && text == "") return;
+        p.Notes.Add(new NoteRow(name == "" ? "Note" : name, text));
     }
 
     static void AddCode(Parsed p, string code, string name, string user, string url)
@@ -459,6 +468,9 @@ public static class Import
                     }
                     if (pw != "") p.Logins.Add(new Login(name, url, user, pw, note));
                     foreach (var f in fields) AddCode(p, T(f["value"], "totp"), name, user, url);
+                    break;
+                case "003":
+                    AddNote(p, name, note);
                     break;
                 case "002":
                     // monthYear is YYYYMM, e.g. 202703.

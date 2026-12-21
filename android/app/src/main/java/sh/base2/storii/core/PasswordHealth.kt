@@ -17,11 +17,46 @@ object PasswordHealth {
 
     data class Report(val weak: List<String>, val reused: List<List<String>>)
 
-    /** Too short or too guessable: under 8 characters, under 5 different ones, or under [WEAK_BITS] by
+    /** testdata/common-passwords.txt; the tests check this copy matches. */
+    internal val COMMON = """
+        abc abcd abcde abcdef abcdefg abcdefgh access admin administrator andrew apple april asdf asdfgh asdfghjkl
+        ashley august autumn azerty bailey banana baseball basel basketball batman bern bienvenue bitwarden buster
+        butterfly changeme charlie cheese chocolate ciao computer contrasena cookie daniel december default dezember
+        dragon engel facebook februar february ferrari flower football freedom fruehling fuckoff fuckyou fussball
+        geneve genf ginger golf google guest hallo harley hase hello herbst hockey hola hunter ichliebedich iloveu
+        iloveyou instagram internet januar january jennifer jessica jetaime jordan joshua juli july june juni killer
+        lastpass letmein liebe linux login love lovely loveyou luzern maerz maggie march master matrix maus michael
+        microsoft money monkey motdepasse mustang ninja nothing november october oktober onepassword orange pass
+        passw passwd password passwort pepper pikachu pokemon porsche princess qazwsx qwe qwer qwerty qwertyu
+        qwertyuiop qwertz qwertzu qwertzuiop rainbow robert root samsung schatz schatzi schweiz secret secure
+        security september shadow soccer sommer spiderman spring starwars storii suisse summer sunshine superman
+        svizzera switzerland tennis test tester testing thomas tigger trustno user welcome whatever willkommen
+        windows winter yxcvbnm zuerich zurich zxcvbnm
+    """.trim().split(Regex("\\s+")).toSet()
+
+    private val LEET = mapOf('@' to 'a', '4' to 'a', '3' to 'e', '1' to 'i', '!' to 'i', '0' to 'o', '$' to 's', '5' to 's', '7' to 't')
+
+    /** A well-known password with small changes: lowercased (ASCII only), with the digits and symbols at both ends cut
+     *  off and leetspeak undone in what's left, it's on the list. "P@ssw0rd2024!" is common. */
+    fun common(pw: String): Boolean {
+        val lower = pw.map { if (it in 'A'..'Z') it + 32 else it }.joinToString("")
+        return lower.trim { it !in 'a'..'z' }.map { LEET[it] ?: it }.joinToString("") in COMMON
+    }
+
+    /** The rule for master and backup passwords: under 12 characters, fewer than three of lowercase, uppercase, digits
+     *  and anything else, or [common]. Shared cases: testdata/health.json "master". */
+    fun weakMaster(pw: String): Boolean {
+        val kinds = listOf(Regex("[a-z]"), Regex("[A-Z]"), Regex("[0-9]"), Regex("[^a-zA-Z0-9]")).count { it.containsMatchIn(pw) }
+        return pw.codePointCount(0, pw.length) < 12 || kinds < 3 || common(pw)
+    }
+
+    const val WEAK_MASTER_HINT = "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols, and nothing well-known like Passw0rd2024."
+
+    /** Too short or too guessable: under 8 characters, under 5 different ones, [common], or under [WEAK_BITS] by
      *  length × log2(pool), where the pool counts 26 lowercase, 26 uppercase, 10 digits and 33 for anything else. */
     fun weak(pw: String): Boolean {
         val r = pw.codePoints().toArray()
-        if (r.size < 8 || r.toSet().size < 5) return true
+        if (r.size < 8 || r.toSet().size < 5 || common(pw)) return true
         var lower = false; var upper = false; var digit = false; var other = false
         for (c in r) when (c) {
             in 'a'.code..'z'.code -> lower = true

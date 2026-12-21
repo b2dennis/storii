@@ -1,5 +1,5 @@
 {
-  "_comment": "Importing bitwarden.json (an unencrypted Bitwarden JSON export) into the vault below. Lines come in this order: logins, 2FA codes, cards, passkeys. New items get ids new-1, new-2, ... in creation order. Passkey private keys are the one in testdata/passkey.json. Shared by the Go and Kotlin tests. ctx-eo (example.org) shares its first label with example.com: the Example 2FA code still links to its login's example.com.",
+  "_comment": "Importing bitwarden.json (an unencrypted Bitwarden JSON export) into the vault below. Lines come in this order: logins, 2FA codes, cards, passkeys, notes. New items get ids new-1, new-2, ... in creation order. Passkey private keys are the one in testdata/passkey.json. Shared by the Go and Kotlin tests. ctx-eo (example.org) shares its first label with example.com: the Example 2FA code still links to its login's example.com.",
   "existing": {
     "ctx-gh": {"kind": "context", "name": "github.com", "context_type": "website", "urls": ["https://github.com"]},
     "sec-gh": {"kind": "secret", "name": "github.com", "type": "password", "contexts": ["ctx-gh"], "fields": {"username": "dennis", "password": "gh-pass"}},
@@ -26,7 +26,8 @@
      "fields": {"credential_id": "w7Pmoh8NTF6aewEjRWeJqw", "rp_id": "example.com", "user_handle": "BwcH", "user_name": "me@example.com", "user_display_name": "Me"}},
     {"action": "add", "id": "new-9", "name": "WebAuthn.io", "type": "passkey", "contexts": ["new-8"],
      "fields": {"credential_id": "c3Rvcmlp", "rp_id": "webauthn.io", "user_handle": "BwcH", "user_name": "me@example.com", "user_display_name": "Me"}},
-    {"action": "skip", "id": "sec-pk", "name": "Old"}
+    {"action": "skip", "id": "sec-pk", "name": "Old"},
+    {"action": "add", "id": "new-10", "name": "A note", "type": "note", "notes": "secret note"}
   ],
   "new_contexts": {
     "new-2": {"kind": "context", "name": "store.steampowered.com", "context_type": "website", "urls": ["https://store.steampowered.com"]},

@@ -34,15 +34,13 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sh.base2.storii.core.PasswordHealth
 import sh.base2.storii.core.Backup
 import sh.base2.storii.vault
 import java.time.LocalDate
 
-/** The master password rule (12+ characters, three kinds), also for backups: a backup is only as strong as its password. */
-internal fun weakPassword(pw: String): Boolean {
-    val kinds = listOf(Regex("[a-z]"), Regex("[A-Z]"), Regex("[0-9]"), Regex("[^a-zA-Z0-9]")).count { it.containsMatchIn(pw) }
-    return pw.codePointCount(0, pw.length) < 12 || kinds < 3
-}
+/** The master password rule, also for backups: a backup is only as strong as its password. */
+internal fun weakPassword(pw: String) = PasswordHealth.weakMaster(pw)
 
 /** Saving an encrypted backup file, and restoring one. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,7 +104,7 @@ fun BackupsScreen(nav: NavController) {
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 saveMsg = ""
                 saveErr = when {
-                    weakPassword(pw) -> "Use at least 12 characters and three of: lowercase, uppercase, digits, symbols."
+                    weakPassword(pw) -> PasswordHealth.WEAK_MASTER_HINT
                     pw != pw2 -> "The passwords don't match."
                     else -> ""
                 }

@@ -144,7 +144,7 @@ public class Units
     [Fact]
     public void WeakMasterPassword()
     {
-        Assert.True(Crypto.IsWeakPassword("short1A!"));
+        Assert.True(Crypto.IsWeakPassword("Passw0rd2024"));
         Assert.True(Crypto.IsWeakPassword("alllowercaseletters"));
         Assert.False(Crypto.IsWeakPassword("Correct horse 42"));
     }
@@ -242,6 +242,10 @@ public class SharedCases
         var c = TestData.Load("health.json");
         foreach (var w in c["weak"]!.AsArray())
             Assert.True(PasswordHealth.IsWeak((string)w!["password"]!) == (bool)w["weak"]!, (string)w["password"]!);
+        foreach (var w in c["master"]!.AsArray())
+            Assert.True(Crypto.IsWeakPassword((string)w!["password"]!) == (bool)w["weak"]!, (string)w["password"]!);
+        var list = File.ReadAllText(Path.Combine(TestData.Dir(), "common-passwords.txt")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(list, PasswordHealth.CommonList.Order(StringComparer.Ordinal));
         var items = c["items"]!.AsObject().ToDictionary(p => p.Key, p => TestData.ItemOf(p.Value));
         var r = PasswordHealth.Check(items);
         Assert.Equal(c["health"]!["weak"]!.AsArray().Select(n => (string)n!), r.Weak);

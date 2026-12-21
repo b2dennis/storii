@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import sh.base2.storii.core.PasswordHealth
 import sh.base2.storii.core.Entry
 import sh.base2.storii.core.Card
 import sh.base2.storii.core.Item
@@ -106,7 +107,7 @@ fun SetupScreen(prefill: Pair<String, String>?) {
         error = when {
             server.isBlank() || username.isBlank() || password.isEmpty() -> "Fill in all fields."
             register && password != repeat -> "The passwords don't match."
-            register && weakPassword(password) -> "Use at least 12 characters and three of: lowercase, uppercase, digits, symbols."
+            register && weakPassword(password) -> PasswordHealth.WEAK_MASTER_HINT
             else -> null
         }
         if (error != null || busy) return

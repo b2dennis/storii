@@ -18,11 +18,62 @@ public enum PasswordHealth {
         public var reused: [[String]]
     }
 
-    /// Too short or too guessable: under 8 characters, under 5 different ones, or under weakBits by
+    /// testdata/common-passwords.txt; the tests check this copy matches.
+    static let commonList: Set<String> = Set("""
+        abc abcd abcde abcdef abcdefg abcdefgh access admin administrator andrew apple april asdf asdfgh asdfghjkl
+        ashley august autumn azerty bailey banana baseball basel basketball batman bern bienvenue bitwarden buster
+        butterfly changeme charlie cheese chocolate ciao computer contrasena cookie daniel december default dezember
+        dragon engel facebook februar february ferrari flower football freedom fruehling fuckoff fuckyou fussball
+        geneve genf ginger golf google guest hallo harley hase hello herbst hockey hola hunter ichliebedich iloveu
+        iloveyou instagram internet januar january jennifer jessica jetaime jordan joshua juli july june juni killer
+        lastpass letmein liebe linux login love lovely loveyou luzern maerz maggie march master matrix maus michael
+        microsoft money monkey motdepasse mustang ninja nothing november october oktober onepassword orange pass
+        passw passwd password passwort pepper pikachu pokemon porsche princess qazwsx qwe qwer qwerty qwertyu
+        qwertyuiop qwertz qwertzu qwertzuiop rainbow robert root samsung schatz schatzi schweiz secret secure
+        security september shadow soccer sommer spiderman spring starwars storii suisse summer sunshine superman
+        svizzera switzerland tennis test tester testing thomas tigger trustno user welcome whatever willkommen
+        windows winter yxcvbnm zuerich zurich zxcvbnm
+        """.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
+
+    private static let leet: [Unicode.Scalar: Unicode.Scalar] = [
+        "@": "a", "4": "a", "3": "e", "1": "i", "!": "i", "0": "o", "$": "s", "5": "s", "7": "t",
+    ]
+
+    /// A well-known password with small changes: lowercased (ASCII only), with the digits and symbols at both ends cut
+    /// off and leetspeak undone in what's left, it's on the list. "P@ssw0rd2024!" is common.
+    public static func isCommon(_ pw: String) -> Bool {
+        var r = pw.unicodeScalars.map { ("A"..."Z").contains($0) ? Unicode.Scalar($0.value + 32)! : $0 }[...]
+        let letter: (Unicode.Scalar) -> Bool = { ("a"..."z").contains($0) }
+        while let f = r.first, !letter(f) { r = r.dropFirst() }
+        while let l = r.last, !letter(l) { r = r.dropLast() }
+        var s = String.UnicodeScalarView()
+        s.append(contentsOf: r.map { leet[$0] ?? $0 })
+        return commonList.contains(String(s))
+    }
+
+    /// The rule for master and backup passwords: under 12 characters, fewer than three of lowercase, uppercase, digits
+    /// and anything else, or isCommon. Shared cases: testdata/health.json "master".
+    public static func isWeakMaster(_ pw: String) -> Bool {
+        var kinds = Set<Int>()
+        for c in pw.unicodeScalars {
+            switch c {
+            case "a"..."z": kinds.insert(0)
+            case "A"..."Z": kinds.insert(1)
+            case "0"..."9": kinds.insert(2)
+            default: kinds.insert(3)
+            }
+        }
+        return pw.unicodeScalars.count < 12 || kinds.count < 3 || isCommon(pw)
+    }
+
+    public static let weakMasterHint =
+        "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols, and nothing well-known like Passw0rd2024."
+
+    /// Too short or too guessable: under 8 characters, under 5 different ones, isCommon, or under weakBits by
     /// length × log2(pool), where the pool counts 26 lowercase, 26 uppercase, 10 digits and 33 for anything else.
     public static func isWeak(_ pw: String) -> Bool {
         let r = Array(pw.unicodeScalars)
-        if r.count < 8 || Set(r).count < 5 { return true }
+        if r.count < 8 || Set(r).count < 5 || isCommon(pw) { return true }
         var lower = false, upper = false, digit = false, other = false
         for c in r {
             switch c {

@@ -40,7 +40,7 @@ struct SetupView: View {
                     if register { SecureField("Repeat master password", text: $confirm).passwordContent(new: true) }
                 } footer: {
                     if register {
-                        Text("At least 12 characters with three of: lowercase, uppercase, digits, symbols. It can't be recovered: "
+                        Text("At least 12 characters with three of: lowercase, uppercase, digits, symbols, and nothing well-known. It can't be recovered: "
                             + "nobody, not even the server, can read your vault without it.")
                     }
                 }
@@ -77,11 +77,6 @@ struct SetupView: View {
 
     /// The same rule as the CLI.
     static func checkMasterPassword(_ p: String) -> String? {
-        let classes = [p.contains { $0.isLowercase }, p.contains { $0.isUppercase }, p.contains { $0.isNumber },
-                       p.contains { !$0.isLetter && !$0.isNumber }].filter { $0 }.count
-        if p.count < 12 || classes < 3 {
-            return "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols."
-        }
-        return nil
+        PasswordHealth.isWeakMaster(p) ? PasswordHealth.weakMasterHint : nil
     }
 }

@@ -348,20 +348,10 @@ func cmdLogin(ctx context.Context, register bool, args []string) error {
 	return nil
 }
 
-// passwordProblem applies v1's rule: 12+ characters with three of upper, lower, digit, symbol.
+// passwordProblem applies vault.WeakMaster.
 func passwordProblem(pw string) string {
-	classes := 0
-	for _, f := range []func(rune) bool{
-		func(r rune) bool { return r >= 'a' && r <= 'z' }, func(r rune) bool { return r >= 'A' && r <= 'Z' },
-		func(r rune) bool { return r >= '0' && r <= '9' },
-		func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') },
-	} {
-		if strings.ContainsFunc(pw, f) {
-			classes++
-		}
-	}
-	if len([]rune(pw)) < 12 || classes < 3 {
-		return "the master password needs at least 12 characters and three of: lowercase, uppercase, digits, symbols"
+	if vault.WeakMaster(pw) {
+		return "the master password is too weak. " + vault.WeakMasterHint
 	}
 	return ""
 }

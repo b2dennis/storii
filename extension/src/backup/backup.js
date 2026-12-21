@@ -1,6 +1,7 @@
 // Downloading and restoring encrypted backups, in a tab of its own (the toolbar popup closes while a file dialog is
 // open). The service worker does the crypto: the backup password and the file's text go to it, plaintext never leaves.
 import { isBackup } from '../lib/backup.js';
+import { weakMaster, WEAK_MASTER_HINT } from '../lib/health.js';
 
 function call(type, msg = {}) {
   return new Promise((resolve, reject) =>
@@ -23,17 +24,13 @@ async function unlocked() {
   return ok;
 }
 
-// Same rule as the master password (12+ characters, three kinds); the backup is only as strong as its password.
-function weak(pw) {
-  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
-  return [...pw].length < 12 || kinds < 3;
-}
 
 $('export').onsubmit = async (e) => {
   e.preventDefault();
   $('exportErr').textContent = $('exported').textContent = '';
   const pw = $('pw').value;
-  if (weak(pw)) return void ($('exportErr').textContent = 'Use at least 12 characters and three of: lowercase, uppercase, digits, symbols.');
+  // Same rule as the master password: the backup is only as strong as its password.
+  if (weakMaster(pw)) return void ($('exportErr').textContent = WEAK_MASTER_HINT);
   if (pw !== $('pw2').value) return void ($('exportErr').textContent = 'The passwords don’t match.');
   if (!(await unlocked())) return;
   $('download').disabled = true;

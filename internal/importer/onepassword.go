@@ -28,7 +28,7 @@ type onePUX struct {
 
 type onePUXItem struct {
 	State        string `json:"state"`        // "active" or "archived"
-	CategoryUUID string `json:"categoryUuid"` // 001 login, 002 credit card, 005 password
+	CategoryUUID string `json:"categoryUuid"` // 001 login, 002 credit card, 003 secure note, 005 password
 	Overview     struct {
 		Title string `json:"title"`
 		URL   string `json:"url"`
@@ -173,6 +173,8 @@ func (b *Bitwarden) addOnePassword(it onePUXItem) {
 				}
 			}
 		}
+	case "003": // secure note
+		b.addNote(name, note)
 	case "002": // credit card
 		exp := ""
 		// monthYear is YYYYMM, e.g. 202703.

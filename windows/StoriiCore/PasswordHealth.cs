@@ -11,12 +11,45 @@ public static class PasswordHealth
 
     public sealed record Report(List<string> Weak, List<List<string>> Reused);
 
-    /// <summary>Too short or too guessable: under 8 characters, under 5 different ones, or under WeakBits by
+    /// <summary>testdata/common-passwords.txt; the tests check this copy matches.</summary>
+    internal static readonly HashSet<string> CommonList = """
+abc abcd abcde abcdef abcdefg abcdefgh access admin administrator andrew apple april asdf asdfgh asdfghjkl
+ashley august autumn azerty bailey banana baseball basel basketball batman bern bienvenue bitwarden buster
+butterfly changeme charlie cheese chocolate ciao computer contrasena cookie daniel december default dezember
+dragon engel facebook februar february ferrari flower football freedom fruehling fuckoff fuckyou fussball
+geneve genf ginger golf google guest hallo harley hase hello herbst hockey hola hunter ichliebedich iloveu
+iloveyou instagram internet januar january jennifer jessica jetaime jordan joshua juli july june juni killer
+lastpass letmein liebe linux login love lovely loveyou luzern maerz maggie march master matrix maus michael
+microsoft money monkey motdepasse mustang ninja nothing november october oktober onepassword orange pass
+passw passwd password passwort pepper pikachu pokemon porsche princess qazwsx qwe qwer qwerty qwertyu
+qwertyuiop qwertz qwertzu qwertzuiop rainbow robert root samsung schatz schatzi schweiz secret secure
+security september shadow soccer sommer spiderman spring starwars storii suisse summer sunshine superman
+svizzera switzerland tennis test tester testing thomas tigger trustno user welcome whatever willkommen
+windows winter yxcvbnm zuerich zurich zxcvbnm
+""".Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+
+    static readonly Dictionary<char, char> Leet = new()
+    {
+        ['@'] = 'a', ['4'] = 'a', ['3'] = 'e', ['1'] = 'i', ['!'] = 'i', ['0'] = 'o', ['$'] = 's', ['5'] = 's', ['7'] = 't',
+    };
+
+    /// <summary>A well-known password with small changes: lowercased (ASCII only), with the digits and symbols at both
+    /// ends cut off and leetspeak undone in what's left, it's on the list. "P@ssw0rd2024!" is common.</summary>
+    public static bool IsCommon(string pw)
+    {
+        var s = new string(pw.Select(c => c is >= 'A' and <= 'Z' ? (char)(c + 32) : c).ToArray());
+        int a = 0, b = s.Length;
+        while (a < b && s[a] is not (>= 'a' and <= 'z')) a++;
+        while (b > a && s[b - 1] is not (>= 'a' and <= 'z')) b--;
+        return CommonList.Contains(new string(s[a..b].Select(c => Leet.GetValueOrDefault(c, c)).ToArray()));
+    }
+
+    /// <summary>Too short or too guessable: under 8 characters, under 5 different ones, IsCommon, or under WeakBits by
     /// length × log2(pool), where the pool counts 26 lowercase, 26 uppercase, 10 digits and 33 for anything else.</summary>
     public static bool IsWeak(string pw)
     {
         var r = pw.EnumerateRunes().ToList();
-        if (r.Count < 8 || r.Distinct().Count() < 5) return true;
+        if (r.Count < 8 || r.Distinct().Count() < 5 || IsCommon(pw)) return true;
         bool lower = false, upper = false, digit = false, other = false;
         foreach (var c in r)
         {

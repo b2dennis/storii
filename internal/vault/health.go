@@ -15,7 +15,7 @@ import (
 const WeakBits = 50
 
 // Weak reports whether a password is too short or too guessable: fewer than 8 characters, fewer than 5 different
-// characters, or under WeakBits by length × log2(character pool), where the pool counts 26 for lowercase letters, 26 for
+// characters, Common, or under WeakBits by length × log2(character pool), where the pool counts 26 for lowercase letters, 26 for
 // uppercase, 10 for digits and 33 for anything else that appears. Shared cases: testdata/health.json.
 func Weak(pw string) bool {
 	r := []rune(pw)
@@ -37,7 +37,7 @@ func Weak(pw string) bool {
 			other = true
 		}
 	}
-	if len(uniq) < 5 {
+	if len(uniq) < 5 || Common(pw) {
 		return true
 	}
 	pool := 0
@@ -51,6 +51,28 @@ func Weak(pw string) bool {
 	}
 	return float64(len(r))*math.Log2(float64(pool)) < WeakBits
 }
+
+// WeakMaster is the rule for master and backup passwords: under 12 characters, fewer than three of lowercase,
+// uppercase, digits and anything else, or Common. Shared cases: testdata/health.json "master".
+func WeakMaster(pw string) bool {
+	var lower, upper, digit, other int
+	for _, c := range pw {
+		switch {
+		case c >= 'a' && c <= 'z':
+			lower = 1
+		case c >= 'A' && c <= 'Z':
+			upper = 1
+		case c >= '0' && c <= '9':
+			digit = 1
+		default:
+			other = 1
+		}
+	}
+	return len([]rune(pw)) < 12 || lower+upper+digit+other < 3 || Common(pw)
+}
+
+// WeakMasterHint says what WeakMaster wants.
+const WeakMasterHint = "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols, and nothing well-known like Passw0rd2024."
 
 // Health lists the password items that need attention, by id: Weak ones and groups that share one password (Reused,
 // each group sorted, groups sorted by their first id).

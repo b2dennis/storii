@@ -2,12 +2,47 @@
 export const WEAK_BITS = 50;
 export const PWNED_RANGE_URL = 'https://api.pwnedpasswords.com/range/';
 
-// Too short or too guessable: under 8 characters, under 5 different ones, or under WEAK_BITS by
+// testdata/common-passwords.txt; the tests check this copy matches.
+export const COMMON = new Set(`
+abc abcd abcde abcdef abcdefg abcdefgh access admin administrator andrew apple april asdf asdfgh asdfghjkl
+ashley august autumn azerty bailey banana baseball basel basketball batman bern bienvenue bitwarden buster
+butterfly changeme charlie cheese chocolate ciao computer contrasena cookie daniel december default dezember
+dragon engel facebook februar february ferrari flower football freedom fruehling fuckoff fuckyou fussball
+geneve genf ginger golf google guest hallo harley hase hello herbst hockey hola hunter ichliebedich iloveu
+iloveyou instagram internet januar january jennifer jessica jetaime jordan joshua juli july june juni killer
+lastpass letmein liebe linux login love lovely loveyou luzern maerz maggie march master matrix maus michael
+microsoft money monkey motdepasse mustang ninja nothing november october oktober onepassword orange pass
+passw passwd password passwort pepper pikachu pokemon porsche princess qazwsx qwe qwer qwerty qwertyu
+qwertyuiop qwertz qwertzu qwertzuiop rainbow robert root samsung schatz schatzi schweiz secret secure
+security september shadow soccer sommer spiderman spring starwars storii suisse summer sunshine superman
+svizzera switzerland tennis test tester testing thomas tigger trustno user welcome whatever willkommen
+windows winter yxcvbnm zuerich zurich zxcvbnm`.trim().split(/\s+/));
+
+const LEET = { '@': 'a', 4: 'a', 3: 'e', 1: 'i', '!': 'i', 0: 'o', $: 's', 5: 's', 7: 't' };
+
+// A well-known password with small changes: lowercased (ASCII only), with the digits and symbols at both ends cut off
+// and leetspeak undone in what's left, it's on the list. "P@ssw0rd2024!" is common.
+export function isCommon(pw) {
+  const core = pw.replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/^[^a-z]+|[^a-z]+$/g, '');
+  return COMMON.has([...core].map((c) => LEET[c] ?? c).join(''));
+}
+
+// The rule for master and backup passwords: under 12 characters, fewer than three of lowercase, uppercase, digits and
+// anything else, or isCommon. Shared cases: testdata/health.json "master".
+export function weakMaster(pw) {
+  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
+  return [...pw].length < 12 || kinds < 3 || isCommon(pw);
+}
+
+export const WEAK_MASTER_HINT =
+  'Use at least 12 characters with three of: lowercase, uppercase, digits, symbols, and nothing well-known like Passw0rd2024.';
+
+// Too short or too guessable: under 8 characters, under 5 different ones, isCommon, or under WEAK_BITS by
 // length × log2(pool), where the pool counts 26 lowercase, 26 uppercase, 10 digits and 33 for anything else.
 export function isWeak(pw) {
   const r = [...pw];
   if (r.length < 8) return true;
-  if (new Set(r).size < 5) return true;
+  if (new Set(r).size < 5 || isCommon(pw)) return true;
   let lower = false, upper = false, digit = false, other = false;
   for (const c of r) {
     if (c >= 'a' && c <= 'z') lower = true;

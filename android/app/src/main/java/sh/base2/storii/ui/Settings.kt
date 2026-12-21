@@ -1,5 +1,6 @@
 package sh.base2.storii.ui
 
+import sh.base2.storii.core.PasswordHealth
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -209,7 +210,7 @@ fun SettingsScreen(nav: NavController, activity: FragmentActivity) {
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     err = when {
-                        weakPassword(pw) -> "Use at least 12 characters and three of: lowercase, uppercase, digits, symbols."
+                        weakPassword(pw) -> PasswordHealth.WEAK_MASTER_HINT
                         pw != pw2 -> "The new passwords don't match."
                         pw == current -> "That's the current password."
                         else -> ""

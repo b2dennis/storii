@@ -2,10 +2,24 @@ package vault
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
+
+func TestCommonList(t *testing.T) {
+	b, err := os.ReadFile("../../testdata/common-passwords.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Fields(string(b))
+	if got := slices.Sorted(maps.Keys(commonPasswords)); !slices.Equal(got, want) {
+		t.Errorf("the list differs from testdata/common-passwords.txt")
+	}
+}
 
 func TestHealth(t *testing.T) {
 	b, err := os.ReadFile("../../testdata/health.json")
@@ -13,7 +27,7 @@ func TestHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v struct {
-		Weak []struct {
+		Weak, Master []struct {
 			Password string
 			Weak     bool
 		}
@@ -32,6 +46,11 @@ func TestHealth(t *testing.T) {
 	for _, c := range v.Weak {
 		if got := Weak(c.Password); got != c.Weak {
 			t.Errorf("Weak(%q) = %v", c.Password, got)
+		}
+	}
+	for _, c := range v.Master {
+		if got := WeakMaster(c.Password); got != c.Weak {
+			t.Errorf("WeakMaster(%q) = %v", c.Password, got)
 		}
 	}
 	if got := CheckHealth(v.Items); !reflect.DeepEqual(got, v.Health) {

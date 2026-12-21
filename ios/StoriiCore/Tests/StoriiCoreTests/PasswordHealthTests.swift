@@ -12,6 +12,7 @@ final class PasswordHealthTests: XCTestCase {
             let count: Int
         }
         let weak: [Weak]
+        let master: [Weak]
         let items: [String: Item]
         let health: Health
         let pwned: Pwned
@@ -22,6 +23,9 @@ final class PasswordHealthTests: XCTestCase {
             .appendingPathComponent("../../../../testdata/health.json").standardized
         let c = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
         for w in c.weak { XCTAssertEqual(PasswordHealth.isWeak(w.password), w.weak, w.password) }
+        for w in c.master { XCTAssertEqual(PasswordHealth.isWeakMaster(w.password), w.weak, w.password) }
+        let list = try String(contentsOf: url.deletingLastPathComponent().appendingPathComponent("common-passwords.txt"), encoding: .utf8)
+        XCTAssertEqual(list.split(separator: "\n").map(String.init), PasswordHealth.commonList.sorted())
         XCTAssertEqual(PasswordHealth.check(c.items), PasswordHealth.Report(weak: c.health.weak, reused: c.health.reused))
         let p = c.pwned
         let h = PasswordHealth.pwnedHash(p.password)

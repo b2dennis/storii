@@ -42,17 +42,25 @@ type PasskeyRow struct {
 	Fields map[string]string
 }
 
+// NoteRow is a secure note: becomes a note secret.
+type NoteRow struct {
+	Name, Text string
+}
+
 // Bitwarden is what a Bitwarden JSON export holds that storii can use.
 type Bitwarden struct {
 	Logins   []Row
 	Codes    []OTPRow
 	Cards    []CardRow
 	Passkeys []PasskeyRow
+	Notes    []NoteRow
 	Failed   []string // entries storii couldn't read (a 2FA code or passkey it doesn't support)
 }
 
 // Count is the number of entries found.
-func (b Bitwarden) Count() int { return len(b.Logins) + len(b.Codes) + len(b.Cards) + len(b.Passkeys) }
+func (b Bitwarden) Count() int {
+	return len(b.Logins) + len(b.Codes) + len(b.Cards) + len(b.Passkeys) + len(b.Notes)
+}
 
 type bwExport struct {
 	Encrypted *bool `json:"encrypted"`
@@ -147,6 +155,8 @@ func ParseBitwarden(data []byte) (Bitwarden, error) {
 				}
 				b.Passkeys = append(b.Passkeys, PasskeyRow{Name: name, Fields: fields})
 			}
+		case it.Type == 2:
+			b.addNote(it.Name, it.Notes)
 		case it.Type == 3 && it.Card != nil:
 			c := it.Card
 			exp := ""
@@ -305,7 +315,37 @@ func (b Bitwarden) Build(existing map[string]vault.Item, newID func() string, no
 		line.Action, line.ID = Add, id
 		plan.Lines = append(plan.Lines, line)
 	}
+
+	// Notes: skipped when a note with the same name and text exists.
+	for _, n := range b.Notes {
+		line := Line{Name: n.Name}
+		for _, id := range sortedIDs(items) {
+			it := items[id]
+			if it.Kind == vault.KindSecret && it.Type == vault.TypeNote && it.Name == n.Name && it.Notes == n.Text {
+				line.Action, line.ID = Skip, id
+				break
+			}
+		}
+		if line.ID == "" {
+			id := newID()
+			put(id, vault.Item{Kind: vault.KindSecret, Type: vault.TypeNote, Name: n.Name, Notes: n.Text, CreatedAt: now, UpdatedAt: now})
+			line.Action, line.ID = Add, id
+		}
+		plan.Lines = append(plan.Lines, line)
+	}
 	return plan
+}
+
+// addNote keeps a secure note unless it has neither a name nor text.
+func (b *Bitwarden) addNote(name, text string) {
+	name, text = strings.TrimSpace(name), strings.TrimSpace(text)
+	if name == "" && text == "" {
+		return
+	}
+	if name == "" {
+		name = "Note"
+	}
+	b.Notes = append(b.Notes, NoteRow{Name: name, Text: text})
 }
 
 func last4(number string) string {

@@ -25,6 +25,18 @@ class PasswordHealthTest {
     }
 
     @Test
+    fun master() {
+        for (e in v.getValue("master").jsonArray) {
+            val pw = e.jsonObject.getValue("password").jsonPrimitive.content
+            assertEquals(pw, e.jsonObject.getValue("weak").jsonPrimitive.boolean, PasswordHealth.weakMaster(pw))
+        }
+    }
+
+    @Test
+    fun commonList() =
+        assertEquals(File("../../testdata/common-passwords.txt").readText().split(Regex("\\s+")).filter { it.isNotEmpty() }, PasswordHealth.COMMON.sorted())
+
+    @Test
     fun check() {
         val items = v.getValue("items").jsonObject.mapValues { StoriiJson.decodeFromJsonElement(Item.serializer(), it.value) }
         val want = v.getValue("health").jsonObject

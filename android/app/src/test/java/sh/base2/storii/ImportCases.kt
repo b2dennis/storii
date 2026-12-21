@@ -43,7 +43,7 @@ fun checkCases(parsed: BitwardenImport.Parsed, casesFile: String) {
         assertEquals(line, w.s("type"), it.type)
         assertEquals(line, w.s("notes"), it.notes.orEmpty())
         assertEquals(line, w["contexts"]?.jsonArray?.map { c -> c.jsonPrimitive.content } ?: emptyList<String>(), it.contexts)
-        assertEquals(line, w["fields"]!!.jsonObject.mapValues { f -> f.value.jsonPrimitive.content }, fields)
+        assertEquals(line, w["fields"]?.jsonObject?.mapValues { f -> f.value.jsonPrimitive.content } ?: emptyMap<String, String>(), fields)
     }
     val newContexts = cases["new_contexts"]!!.jsonObject
     newContexts.forEach { (id, e) ->

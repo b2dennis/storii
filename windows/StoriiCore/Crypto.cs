@@ -130,8 +130,9 @@ public static class Crypto
         }
     }
 
-    /// <summary>The rule every client uses for master and backup passwords: at least 12 characters and three of
-    /// lowercase, uppercase, digits and anything else (ASCII classes, like the other clients).</summary>
+    /// <summary>The rule every client uses for master and backup passwords: at least 12 characters, three of
+    /// lowercase, uppercase, digits and anything else (ASCII classes, like the other clients), and not
+    /// PasswordHealth.IsCommon. Shared cases: testdata/health.json "master".</summary>
     public static bool IsWeakPassword(string pw)
     {
         var kinds = new[]
@@ -139,8 +140,8 @@ public static class Crypto
             pw.Any(c => c is >= 'a' and <= 'z'), pw.Any(c => c is >= 'A' and <= 'Z'), pw.Any(c => c is >= '0' and <= '9'),
             pw.Any(c => c is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9')),
         }.Count(b => b);
-        return pw.EnumerateRunes().Count() < 12 || kinds < 3;
+        return pw.EnumerateRunes().Count() < 12 || kinds < 3 || PasswordHealth.IsCommon(pw);
     }
 
-    public const string WeakPasswordHint = "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols.";
+    public const string WeakPasswordHint = "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols, and nothing well-known like Passw0rd2024.";
 }

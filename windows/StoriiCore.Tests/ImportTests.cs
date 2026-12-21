@@ -155,7 +155,7 @@ public class ImportTests
             Assert.Equal(S(w, "type"), it.Type);
             Assert.Equal(S(w, "notes"), it.Notes ?? "");
             Assert.Equal(w["contexts"]?.AsArray().Select(c => c!.ToString()) ?? [], it.Contexts);
-            Assert.Equal(TestData.Strings(w["fields"]).OrderBy(p => p.Key), fields.OrderBy(p => p.Key));
+            Assert.Equal(w["fields"] is { } wf ? TestData.Strings(wf).OrderBy(p => p.Key) : [], fields.OrderBy(p => p.Key));
         }
         var newContexts = cases["new_contexts"]!.AsObject();
         foreach (var (id, e) in newContexts)

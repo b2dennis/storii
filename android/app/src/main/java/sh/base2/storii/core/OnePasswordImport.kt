@@ -50,6 +50,7 @@ object OnePasswordImport {
         val codes = mutableListOf<OtpImport.Row>()
         val cards = mutableListOf<BitwardenImport.CardRow>()
         val failed = mutableListOf<String>()
+        val notes = mutableListOf<BitwardenImport.NoteRow>()
         val items = root["accounts"].arr().flatMap { a -> a.obj()?.get("vaults").arr() ?: emptyList() }
             .flatMap { v -> v.obj()?.get("items").arr() ?: emptyList() }.mapNotNull { it.obj() }
         for (it in items) {
@@ -81,6 +82,7 @@ object OnePasswordImport {
                             .onFailure { e -> failed += "$name (2FA code: ${e.message})" }
                     }
                 }
+                "003" -> BitwardenImport.noteRow(name, note)?.let { n -> notes += n }
                 "002" -> {
                     // monthYear is YYYYMM, e.g. 202703.
                     val my = value("expiry")?.s("monthYear").orEmpty()
@@ -91,6 +93,6 @@ object OnePasswordImport {
                 }
             }
         }
-        return BitwardenImport.Parsed(logins, codes, cards, emptyList(), failed)
+        return BitwardenImport.Parsed(logins, codes, cards, emptyList(), failed, notes)
     }
 }

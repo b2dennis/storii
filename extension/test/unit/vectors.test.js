@@ -70,9 +70,12 @@ test('password history', async () => {
 });
 
 test('password health', async () => {
-  const { isWeak, checkHealth, pwnedHash, pwnedCount, pwned } = await import('../../src/lib/health.js');
+  const { isWeak, weakMaster, COMMON, checkHealth, pwnedHash, pwnedCount, pwned } = await import('../../src/lib/health.js');
   const h = JSON.parse(readFileSync(new URL('../../../testdata/health.json', import.meta.url)));
   for (const c of h.weak) assert.equal(isWeak(c.password), c.weak, c.password);
+  for (const c of h.master) assert.equal(weakMaster(c.password), c.weak, c.password);
+  const list = readFileSync(new URL('../../../testdata/common-passwords.txt', import.meta.url), 'utf8').split('\n').filter(Boolean);
+  assert.deepEqual([...COMMON].sort(), list);
   assert.deepEqual(checkHealth(h.items), h.health);
   const p = h.pwned;
   assert.deepEqual(await pwnedHash(p.password), [p.prefix, p.suffix]);
