@@ -48,8 +48,8 @@ app and a tray search, and a CLI covers the terminal.
 - **Moving from v1**: `storii migrate` brings over your old passwords ([docs/MIGRATING.md](docs/MIGRATING.md)).
 - **Importing**: logins from browser exports (Zen, Firefox, Chrome, Edge, Brave, Safari, Google Password Manager),
   right in the browser extension or on the phone or with the CLI; 2FA codes from Authy; everything (logins, 2FA codes,
-  cards, passkeys) from a Bitwarden JSON export; logins, 2FA codes and cards from a 1Password .1pux export (see
-  below). On Android, password managers that support credential transfer (Google Password Manager among them) hand
+  cards, passkeys, notes) from a Bitwarden JSON export; logins, 2FA codes, cards and notes from a 1Password .1pux
+  export (see below). On Android, password managers that support credential transfer (Google Password Manager among them) hand
   everything over directly, passkeys included.
 
 ## Layout
@@ -119,15 +119,17 @@ storii help
   come over without a file in between.
 - On Android, from a file: in Google Password Manager, tap Settings › Export passwords and share the file to storii (or save it
   and choose it in storii › Settings › Import passwords). storii shows what it will add, imports, and deletes the file.
+- On iOS and macOS: export from passwords.google.com, save the file, and choose it in storii › Settings › Import.
 - On a computer: export from passwords.google.com (Settings › Export passwords), then
   `storii import Passwords.csv --dry-run`, `storii import Passwords.csv`, and delete the file.
 
 **Everything from Bitwarden**, passkeys and cards included: in Bitwarden, Tools › Export vault, file format
-`.json` (not "encrypted"). Import it on Android or with `storii import bitwarden_export.json`, then delete the file.
+`.json` (not "encrypted"). Import it in the Android, iOS, macOS or Windows app or with
+`storii import bitwarden_export.json`, then delete the file.
 
-**Everything from 1Password** (logins, 2FA codes, cards; 1Password doesn't export passkeys, and archived items are
-skipped): in the 1Password app, File › Export › your account, format 1PUX. Import it on Android or with
-`storii import 1PasswordExport.1pux`, then delete the file.
+**Everything from 1Password** (logins, 2FA codes, cards, notes; 1Password doesn't export passkeys, and archived items are
+skipped): in the 1Password app, File › Export › your account, format 1PUX. Import it in the Android, iOS, macOS or
+Windows app or with `storii import 1PasswordExport.1pux`, then delete the file.
 
 **2FA codes from Authy**: Authy has no export, but under the GDPR Twilio has to give you your data. Email
 privacy@twilio.com (or use the privacy request form on twilio.com) asking for a copy of your Authy authenticator

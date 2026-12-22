@@ -11,6 +11,23 @@ import Testing
         FileManager.default.temporaryDirectory.appendingPathComponent("storii-\(UUID().uuidString)/vault.json")
     }
 
+    @Test func importFiles() async throws {
+        let user = "swift-\(UUID().uuidString.prefix(8).lowercased())", pw = "Swift-Test-Pass-1"
+        let a = Vault(file: tempFile())
+        try await a.login(server: server, username: user, password: pw, register: true, device: "swift test")
+        for f in ["bitwarden.json", "1password.1pux", "google.csv"] {
+            let parsed = try FileImport.parse(Data(contentsOf: testdata.appendingPathComponent("import/" + f)))
+            let plan = Import.build(existing: a.items, parsed, newId: { UUID().uuidString.lowercased() })
+            #expect(plan.count(.add) > 0)
+            try await a.write(plan.writes.map { .put(id: $0.id, item: $0.item) })
+            #expect(Import.build(existing: a.items, parsed, newId: { "x" }).writes.isEmpty)
+        }
+        let b = Vault(file: tempFile())
+        try await b.login(server: server, username: user, password: pw, register: false, device: "swift test 2")
+        #expect(b.items == a.items)
+        #expect(b.items.values.contains { $0.type == Item.note && $0.notes == "secret note" })
+    }
+
     @Test func roundTrip() async throws {
         let user = "swift-\(UUID().uuidString.prefix(8).lowercased())"
         let pw = "Swift-Test-Pass-1"

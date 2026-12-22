@@ -1,5 +1,5 @@
 {
-  "_comment": "Importing google.csv (a Google Password Manager export) into the existing vault below. Shared by the Go and Kotlin tests.",
+  "_comment": "Importing google.csv (a Google Password Manager export) into the existing vault below. Shared by the Go, Kotlin and Swift tests.",
   "existing": {
     "ctx-gh": {"kind": "context", "name": "github.com", "context_type": "website", "urls": ["https://github.com"]},
     "sec-gh": {"kind": "secret", "name": "github.com", "type": "password", "contexts": ["ctx-gh"], "fields": {"password": "gh-pass"}},

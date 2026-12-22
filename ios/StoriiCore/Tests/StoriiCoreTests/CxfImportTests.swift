@@ -2,17 +2,17 @@ import Foundation
 import Testing
 @testable import StoriiCore
 
-private let testdata = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../testdata").standardized
+let testdata = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../testdata").standardized
 
-private func json(_ path: String) throws -> [String: Any] {
+func json(_ path: String) throws -> [String: Any] {
     try JSONSerialization.jsonObject(with: Data(contentsOf: testdata.appendingPathComponent(path))) as! [String: Any]
 }
 
-private func item(_ o: Any) throws -> Item { try Item.decode(JSONSerialization.data(withJSONObject: o)) }
+func item(_ o: Any) throws -> Item { try Item.decode(JSONSerialization.data(withJSONObject: o)) }
 
 /// Imports `parsed` into the vault of testdata/import/`casesFile` and compares the plan with its lines, as the Kotlin
 /// tests' checkCases.
-private func checkCases(_ parsed: Import.Parsed, _ casesFile: String) throws {
+func checkCases(_ parsed: Import.Parsed, _ casesFile: String) throws {
     let cases = try json("import/" + casesFile)
     let privateKey = (try json("passkey.json")["passkey"] as! [String: Any])["private_key"] as! String
     #expect(cases["failed"] as! [String] == parsed.failed.map { String($0.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces) })
@@ -35,7 +35,7 @@ private func checkCases(_ parsed: Import.Parsed, _ casesFile: String) throws {
         #expect(it.type == w["type"] as? String, line)
         #expect(it.notes ?? "" == w["notes"] as? String ?? "", line)
         #expect(it.contexts == w["contexts"] as? [String] ?? [], line)
-        #expect(fields == w["fields"] as! [String: String], line)
+        #expect(fields == w["fields"] as? [String: String] ?? [:], line)
     }
     let newContexts = cases["new_contexts"] as! [String: Any]
     for (id, e) in newContexts {

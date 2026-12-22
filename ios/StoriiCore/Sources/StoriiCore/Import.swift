@@ -83,12 +83,41 @@ public enum Import {
     public static func build(existing: [String: Item], _ p: Parsed, newId: () -> String, now: String = Item.now()) -> Plan {
         var items = existing
         var plan = Plan()
-        func put(_ id: String, _ it: Item) {
-            items[id] = it
-            plan.writes.removeAll { $0.id == id }
-            plan.writes.append((id, it))
+        // Lookups instead of a scan of the vault per entry: a big export would take minutes otherwise. Where several
+        // items match, the lowest id wins, so the result doesn't depend on the dictionary's order.
+        var contextsBySite: [String: [String]] = [:] // site key → context ids
+        var loginsByContext: [String: [String]] = [:]
+        var loginsByName: [String: [String]] = [:] // those without a context
+        var written: [String: Int] = [:] // id → place in plan.writes
+        func index(_ id: String, _ it: Item) {
+            if it.isContext {
+                let keys = it.androidPackages.map { Site(pkg: $0).key } + it.urls.map { Site(host: Match.host($0)).key }
+                for k in Set(keys) { contextsBySite[k, default: []].append(id) }
+            } else if it.isSecret, it.type == Item.password {
+                for c in Set(it.contexts) { loginsByContext[c, default: []].append(id) }
+                if it.contexts.isEmpty { loginsByName[it.name.lowercased(), default: []].append(id) }
+            }
         }
-        func first(_ match: (Item) -> Bool) -> String? { items.keys.sorted().first { match(items[$0]!) } }
+        /// A change to an item that is already there may not move it: its name and contexts stay.
+        func put(_ id: String, _ it: Item) {
+            if items.updateValue(it, forKey: id) == nil { index(id, it) }
+            if let i = written[id] {
+                plan.writes[i].item = it
+            } else {
+                written[id] = plan.writes.count
+                plan.writes.append((id, it))
+            }
+        }
+        func context(_ s: Site) -> String? { contextsBySite[s.key]?.min() }
+        /// The secrets of a type by what makes them the same, for finding duplicates.
+        func known<K: Hashable>(_ type: String, _ key: (Item) -> K?) -> [K: String] {
+            var out: [K: String] = [:]
+            for (id, it) in items where it.isSecret && it.type == type {
+                if let k = key(it) { out[k] = min(out[k] ?? id, id) }
+            }
+            return out
+        }
+        for (id, it) in existing { index(id, it) }
 
         // Logins.
         for r in p.logins {
@@ -96,12 +125,10 @@ public enum Import {
             let s = site(r)
             let name = r.name.isEmpty ? s.description : r.name
             var same: String?, noUser: String?, sameUser: String?
-            for id in items.keys.sorted() {
+            let candidates = s.isEmpty ? loginsByName[name.lowercased()] ?? []
+                : (contextsBySite[s.key] ?? []).flatMap { loginsByContext[$0] ?? [] }
+            for id in Set(candidates).sorted() {
                 let it = items[id]!
-                guard it.isSecret, it.type == Item.password else { continue }
-                if s.isEmpty {
-                    if it.name.lowercased() != name.lowercased() || !it.contexts.isEmpty { continue }
-                } else if !it.contexts.contains(where: { c in items[c].map { contextFor($0, s) } ?? false }) { continue }
                 let u = it.field("username"), pw = it.field("password")
                 if u == r.username && pw == r.password { same = id }
                 else if u.isEmpty && pw == r.password && !r.username.isEmpty && noUser == nil { noUser = id }
@@ -118,7 +145,7 @@ public enum Import {
             } else {
                 var contexts: [String] = []
                 if !s.isEmpty {
-                    let ctx = first { contextFor($0, s) } ?? {
+                    let ctx = context(s) ?? {
                         let id = newId()
                         if !s.pkg.isEmpty {
                             put(id, Item(kind: Item.kindContext, name: name, contextType: "app", androidPackages: [s.pkg],
@@ -142,21 +169,25 @@ public enum Import {
         }
 
         // 2FA codes.
+        var codes = p.codes.isEmpty ? [:] : known(Item.totp) { (try? TOTP(fields: $0.fields))?.fields["secret"] }
+        let names = p.codes.isEmpty ? ContextNames([:]) : ContextNames(items)
         for r in p.codes {
-            let secret = r.totp.fields["secret"]
-            if let dup = first({ $0.isSecret && $0.type == Item.totp && (try? TOTP(fields: $0.fields))?.fields["secret"] == secret }) {
+            let secret = r.totp.fields["secret"]!
+            if let dup = codes[secret] {
                 plan.lines.append(Line(action: .skip, id: dup, name: r.name, site: r.totp.account))
                 continue
             }
             let s = site(Login(name: "", url: r.url, username: "", password: ""))
-            let ctx = (r.url.isEmpty || s.isEmpty ? nil : first({ contextFor($0, s) })) ?? codeContext(items, [r.totp.issuer, r.name])
+            let ctx = (r.url.isEmpty || s.isEmpty ? nil : context(s)) ?? names.find([r.totp.issuer, r.name])
             let id = newId()
+            codes[secret] = id
             put(id, Item(kind: Item.kindSecret, name: r.name, type: Item.totp, contexts: ctx.map { [$0] } ?? [], fields: r.totp.fields,
                          createdAt: now, updatedAt: now))
             plan.lines.append(Line(action: .add, id: id, name: r.name, site: r.totp.account))
         }
 
         // Cards.
+        var cards = p.cards.isEmpty ? [:] : known(Item.card) { Card.digits($0.field("number")) }
         for c in p.cards {
             var name = c.name
             if name.isEmpty {
@@ -164,7 +195,7 @@ public enum Import {
                 name = "\(brand.isEmpty ? "Card" : brand) \(c.number.suffix(4))".trimmingCharacters(in: .whitespaces)
             }
             if c.number.isEmpty { plan.lines.append(Line(action: .invalid, name: name)); continue }
-            if let dup = first({ $0.isSecret && $0.type == Item.card && Card.digits($0.field("number")) == c.number }) {
+            if let dup = cards[c.number] {
                 plan.lines.append(Line(action: .skip, id: dup, name: name, site: Card.masked(c.number)))
                 continue
             }
@@ -173,36 +204,41 @@ public enum Import {
             if !c.expiry.isEmpty { fields["expiry"] = c.expiry }
             if !c.cvc.isEmpty { fields["cvc"] = c.cvc }
             let id = newId()
+            cards[c.number] = id
             put(id, Item(kind: Item.kindSecret, name: name, type: Item.card, fields: fields, notes: c.note.isEmpty ? nil : c.note,
                          createdAt: now, updatedAt: now))
             plan.lines.append(Line(action: .add, id: id, name: name, site: Card.masked(c.number)))
         }
 
         // Passkeys.
+        var passkeys = p.passkeys.isEmpty ? [:] : known(Item.passkey) { $0.fields["credential_id"] }
         for pk in p.passkeys {
-            let rp = pk.fields["rp_id"] ?? ""
-            if let dup = first({ $0.isSecret && $0.type == Item.passkey && $0.field("credential_id") == pk.fields["credential_id"] }) {
+            let rp = pk.fields["rp_id"] ?? "", credential = pk.fields["credential_id"] ?? ""
+            if let dup = passkeys[credential] {
                 plan.lines.append(Line(action: .skip, id: dup, name: pk.name, site: rp))
                 continue
             }
-            let ctx = first { $0.isContext && $0.urls.contains { Match.host($0) == rp } } ?? {
+            let ctx = context(Site(host: rp)) ?? {
                 let id = newId()
                 put(id, Item(kind: Item.kindContext, name: rp, contextType: "website", urls: ["https://\(rp)"], createdAt: now, updatedAt: now))
                 return id
             }()
             let id = newId()
+            passkeys[credential] = id
             put(id, Item(kind: Item.kindSecret, name: pk.name, type: Item.passkey, contexts: [ctx], fields: pk.fields,
                          createdAt: now, updatedAt: now))
             plan.lines.append(Line(action: .add, id: id, name: pk.name, site: rp))
         }
 
         // Notes.
+        var notes = p.notes.isEmpty ? [:] : known(Item.note) { [$0.name, $0.notes ?? ""] }
         for n in p.notes {
-            if let dup = first({ $0.isSecret && $0.type == Item.note && $0.name == n.name && ($0.notes ?? "") == n.text }) {
+            if let dup = notes[[n.name, n.text]] {
                 plan.lines.append(Line(action: .skip, id: dup, name: n.name))
                 continue
             }
             let id = newId()
+            notes[[n.name, n.text]] = id
             put(id, Item(kind: Item.kindSecret, name: n.name, type: Item.note, notes: n.text, createdAt: now, updatedAt: now))
             plan.lines.append(Line(action: .add, id: id, name: n.name))
         }
@@ -214,6 +250,7 @@ public enum Import {
         var host = "", pkg = ""
         var isEmpty: Bool { host.isEmpty && pkg.isEmpty }
         var description: String { pkg.isEmpty ? host : pkg }
+        var key: String { pkg.isEmpty ? "web:" + host : "app:" + pkg }
     }
 
     static func site(_ r: Login) -> Site {
@@ -228,31 +265,36 @@ public enum Import {
         return Site()
     }
 
-    static func contextFor(_ ctx: Item, _ s: Site) -> Bool {
-        guard ctx.isContext else { return false }
-        if !s.pkg.isEmpty { return ctx.androidPackages.contains(s.pkg) }
-        return ctx.urls.contains { Match.host($0) == s.host }
-    }
-
     static func looksLikeDomain(_ s: String) -> Bool {
         if s.contains(where: { " /@".contains($0) }) || !s.contains(".") { return false }
         let tld = s.split(separator: ".", omittingEmptySubsequences: false).last!
         return tld.count >= 2 && tld.allSatisfy { ("a"..."z").contains($0) }
     }
 
-    /// A context for a 2FA code: one whose name matches, or the only website whose host starts with the name
+    /// Finds the context for a 2FA code: one whose name matches, or the only website whose host starts with the name
     /// ("GitHub" → github.com). A first label several websites share ("Example": example.com, example.org) links nothing.
-    static func codeContext(_ items: [String: Item], _ names: [String]) -> String? {
-        func norm(_ s: String) -> String { String(s.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }) }
-        for n in names {
-            let want = norm(n)
-            if want.isEmpty { continue }
-            let ids = items.keys.sorted().filter { items[$0]!.isContext }
-            if let id = ids.first(where: { norm(items[$0]!.name) == want }) { return id }
-            let byLabel = ids.filter { id in items[id]!.urls.contains { norm(String(Match.host($0).prefix { $0 != "." })) == want } }
-            if byLabel.count == 1 { return byLabel[0] }
+    struct ContextNames {
+        private var byName: [String: String] = [:], byLabel: [String: [String]] = [:]
+
+        init(_ items: [String: Item]) {
+            for (id, it) in items where it.isContext {
+                let n = Self.norm(it.name)
+                byName[n] = min(byName[n] ?? id, id)
+                for l in Set(it.urls.map { Self.norm(String(Match.host($0).prefix { $0 != "." })) }) { byLabel[l, default: []].append(id) }
+            }
         }
-        return nil
+
+        func find(_ names: [String]) -> String? {
+            for n in names {
+                let want = Self.norm(n)
+                if want.isEmpty { continue }
+                if let id = byName[want] { return id }
+                if let ids = byLabel[want], ids.count == 1 { return ids[0] }
+            }
+            return nil
+        }
+
+        private static func norm(_ s: String) -> String { String(s.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }) }
     }
 
     /// An imported passkey's fields: an ES256 (P-256) key in PKCS#8, credential ids as GUIDs, "b64."-prefixed or

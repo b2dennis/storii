@@ -61,6 +61,9 @@ struct SettingsView: View {
                 Section {
                     NavigationLink("Backups") { BackupsView() }
                 } footer: { Text("Save all your secrets to an encrypted file, or restore one.") }
+                Section {
+                    NavigationLink("Import") { ImportView() }
+                } footer: { Text("Bring in passwords from Bitwarden, 1Password or a browser's export file.") }
                 Section("Account") {
                     LabeledContent("User", value: model.username)
                     LabeledContent("Server", value: model.server)

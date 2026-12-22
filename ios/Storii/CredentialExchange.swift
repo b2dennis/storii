@@ -45,9 +45,6 @@ struct CredentialImportView: View {
     @State private var failure: String?
     @State private var imported: Int?
 
-    private var adds: Int { plan?.count(.add) ?? 0 }
-    private var usernames: Int { plan?.count(.username) ?? 0 }
-
     var body: some View {
         NavigationStack {
             Form {
@@ -58,7 +55,7 @@ struct CredentialImportView: View {
                 } else if let failure {
                     Section { Text(failure).foregroundStyle(.red) }
                 } else if let plan, let parsed {
-                    summary(plan, parsed)
+                    ImportSummary(plan: plan, parsed: parsed, source: "the other app") { imported = $0 }
                 } else {
                     Section { HStack(spacing: 12) { ProgressView(); Text("Receiving from the other app…").foregroundStyle(.secondary) } }
                 }
@@ -75,49 +72,6 @@ struct CredentialImportView: View {
         .task { await receive() }
     }
 
-    @ViewBuilder
-    private func summary(_ plan: Import.Plan, _ parsed: Import.Parsed) -> some View {
-        Section {
-            if adds > 0 { LabeledContent("New", value: "\(adds)") }
-            if usernames > 0 { LabeledContent("Usernames filled in", value: "\(usernames)") }
-            if plan.count(.skip) > 0 { LabeledContent("Already in storii", value: "\(plan.count(.skip))") }
-        } footer: {
-            Text(parsed.count == 0 ? "The other app sent nothing storii can import."
-                : "\(parsed.count == 1 ? "1 item" : "\(parsed.count) items") from the other app. Importing again later adds nothing twice.")
-        }
-        let changes = plan.lines.filter { $0.action == .add || $0.action == .username }
-        if !changes.isEmpty {
-            Section("To import") {
-                ForEach(Array(changes.enumerated()), id: \.offset) { _, line in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.name)
-                        let detail = [line.site, line.action == .username ? "adds the username" : "",
-                                      line.differs ? "another password than the one saved" : ""].filter { !$0.isEmpty }
-                        if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
-                    }
-                }
-            }
-        }
-        if !parsed.failed.isEmpty {
-            Section("Can't be imported") {
-                ForEach(parsed.failed, id: \.self) { Text($0).font(.footnote) }
-            }
-        }
-        if let e = model.error { Section { Text(e).foregroundStyle(.red) } }
-        Section {
-            Button {
-                Task { await save(plan) }
-            } label: {
-                Group { if model.busy { ProgressView() } else { Text("Import") } }.frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(model.busy || plan.writes.isEmpty)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-        }
-    }
-
     private func receive() async {
         do {
             let data = try await CredentialExchange.receive(token)
@@ -127,13 +81,6 @@ struct CredentialImportView: View {
         } catch {
             failure = "storii couldn't receive the items from the other app. Export them again. (\(error.localizedDescription))"
         }
-    }
-
-    private func save(_ plan: Import.Plan) async {
-        // Built again against the vault as it is now, in case a sync landed since.
-        let fresh = parsed.map { Import.build(existing: model.items, $0, newId: { UUID().uuidString.lowercased() }) } ?? plan
-        let n = fresh.count(.add) + fresh.count(.username)
-        if await model.write(fresh.writes.map { .put(id: $0.id, item: $0.item) }) != nil { imported = n }
     }
 }
 #endif
