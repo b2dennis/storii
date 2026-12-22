@@ -164,8 +164,10 @@ keychain group `sh.base2.storii.shared`. Then turn on AutoFill from storii's set
 General › AutoFill & Passwords. On the Mac, storii also has a menu bar search: click a secret to copy it, ⌥-click for the
 username. 2FA QR codes are read from a pasted screenshot (⌃⇧⌘4) or an image file there.
 
-**Windows app** (10 1809+): unpack `storii-<version>-windows-app-x64.zip` (or `-arm64`) from a release and run
-`Storii.exe`; nothing else needs installing. It isn't code-signed, so SmartScreen asks once (More info › Run anyway).
+**Windows app** (10 1809+): install `storii-<version>-windows-app-x64.msi` (or `-arm64`) from a release. It installs
+for your user only, without administrator rights; a newer one updates it, and uninstalling keeps your vault file. Or
+unpack the zip of the same name and run `Storii.exe`; nothing else needs installing. (Windows Server only lets
+administrators install MSIs by default: use the zip there.) It isn't code-signed, so SmartScreen asks once (More info › Run anyway).
 Building it is described in [windows/README.md](windows/README.md). It shares its login and vault file with the tray
 app and the CLI below.
 

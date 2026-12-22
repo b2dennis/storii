@@ -1,0 +1,43 @@
+<!-- The Windows app's installer, built by package.ps1 with WiX 5. Per user: no administrator rights, into
+     %LOCALAPPDATA%\Programs\storii. A newer MSI replaces an older one. The vault in %APPDATA%\storii is never touched. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Never change the UpgradeCode: it is how an update finds the installed version. -->
+  <Package Name="storii" Manufacturer="b2dennis" Version="$(Version)" UpgradeCode="7d0c1f53-3f0e-4a86-9d54-6b1f2a7c9e41" Scope="perUser" Compressed="yes">
+    <SummaryInformation Description="storii for Windows" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of storii is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="Installed OR WINDOWSBUILD &gt;= 17763" Message="storii needs Windows 10 version 1809 or later." />
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+
+    <Icon Id="storii.ico" SourceFile="$(Stage)\Assets\storii.ico" />
+    <Property Id="ARPPRODUCTICON" Value="storii.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/b2dennis/storii" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="storii" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="AppFiles" />
+      <Component Id="StartMenu" Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenuShortcut" Name="storii" Target="[INSTALLFOLDER]Storii.exe" WorkingDirectory="INSTALLFOLDER" Icon="storii.ico" />
+        <RegistryValue Root="HKCU" Key="Software\storii\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(Stage)\**" />
+    </ComponentGroup>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- "Start with Windows" is a value the app writes itself: remove it when uninstalling, but not when updating. -->
+    <CustomAction Id="RemoveAutostart" Directory="INSTALLFOLDER" ExeCommand="&quot;[SystemFolder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v storii /f" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveAutostart" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

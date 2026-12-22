@@ -89,7 +89,7 @@ dist version=VERSION: windows extension
   (cd extension/dist/firefox && zip -qr ../../../build/dist/storii-{{version}}-firefox.zip .)
   (cd android && ./gradlew -q assembleRelease) && cp android/app/build/outputs/apk/release/app-release.apk build/dist/storii-{{version}}.apk
   rm -rf build/stage
-  if ls build/windows-app/storii-{{version}}-windows-app-*.zip >/dev/null 2>&1; then cp build/windows-app/storii-{{version}}-windows-app-*.zip build/dist/; else echo "No Windows app zips for {{version}}: run windows/package.ps1 on Windows and copy them to build/windows-app"; fi
+  if ls build/windows-app/storii-{{version}}-windows-app-*.zip >/dev/null 2>&1; then cp build/windows-app/storii-{{version}}-windows-app-*.{zip,msi} build/dist/; else echo "No Windows app zips for {{version}}: run windows/package.ps1 on Windows and copy them to build/windows-app"; fi
   if [ -n "${WEB_EXT_API_KEY:-}" ] || [ -f ~/.config/storii-release/amo.env ]; then just firefox-sign; else echo "No AMO API key: the Firefox extension is only in the unsigned zip"; fi
   cd build/dist && sha256sum * > SHA256SUMS
 

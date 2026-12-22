@@ -9,6 +9,9 @@ namespace Storii.App;
 
 public static class Program
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int RegisterApplicationRestart(string? commandLine, int flags);
+
     [STAThread]
     static int Main()
     {
@@ -21,6 +24,9 @@ public static class Program
             Task.Run(() => me.RedirectActivationToAsync(args).AsTask()).Wait();
             return 0;
         }
+        // The installer closes a running storii to update it: this lets Windows open it again afterwards. Not after a
+        // crash (1), a hang (2) or a reboot (8): that's what "Start with Windows" is for.
+        RegisterApplicationRestart(null, 1 | 2 | 8);
         Application.Start(p =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
