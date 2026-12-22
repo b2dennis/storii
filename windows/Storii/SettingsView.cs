@@ -13,8 +13,15 @@ public sealed class SettingsView : UserControl, IRefresh
 
     public SettingsView() => Refresh();
 
+    string shown = "";
+
+    /// <summary>Rebuilds the page only when the account it shows changed. The vault changes after every sync (once a
+    /// minute), and rebuilding then would swap the buttons out from under a click and drop the keyboard focus.</summary>
     public void Refresh()
     {
+        var now = string.Join("\n", Vault.Username, Vault.Server, Vault.Fingerprint, Vault.File);
+        if (now == shown) return;
+        shown = now;
         var body = Ui.Stack(8, Ui.Title("Settings"));
         void Head(string t)
         {
@@ -32,7 +39,7 @@ public sealed class SettingsView : UserControl, IRefresh
         fp.TextWrapping = TextWrapping.Wrap;
         ((StackPanel)((Grid)fpRow.Child).Children[1]).Children.Add(fp);
         body.Children.Add(fpRow);
-        body.Children.Add(Ui.SettingRow(G.Key, "Master password", "Change it here; other devices are signed out.", Ui.Button("Change…", click: () => _ = Dialogs.ChangePassword())));
+        body.Children.Add(Ui.SettingRow(G.Key, "Master password", "Change it here; other devices are signed out.", Ui.Button("Change…", click: () => App.Current.Window.Fire(() => Dialogs.ChangePassword()))));
 
         Head("Security");
         var hello = new ToggleSwitch { IsOn = Hello.Enabled(Vault.Username), OnContent = "", OffContent = "" };
@@ -96,9 +103,9 @@ public sealed class SettingsView : UserControl, IRefresh
         body.Children.Add(Ui.SettingRow(G.App, "Start with Windows", "Opens storii (locked) when you sign in.", start));
 
         Head("Backups");
-        body.Children.Add(Ui.SettingRow(G.Download, "Save a backup", "An encrypted file of everything you can read, shares included.", Ui.Button("Save…", click: () => _ = Dialogs.ExportBackup())));
-        body.Children.Add(Ui.SettingRow(G.Upload, "Restore a backup", "Adds what's missing; nothing is overwritten.", Ui.Button("Open…", click: () => _ = Dialogs.RestoreBackup())));
-        body.Children.Add(Ui.SettingRow(G.Import, "Import from another app", "Bitwarden, 1Password, Google, Chrome, Firefox, Authy or otpauth:// lists. Importing twice is safe.", Ui.Button("Import…", click: () => _ = Dialogs.ImportFrom())));
+        body.Children.Add(Ui.SettingRow(G.Download, "Save a backup", "An encrypted file of everything you can read, shares included.", Ui.Button("Save…", click: () => App.Current.Window.Fire(() => Dialogs.ExportBackup()))));
+        body.Children.Add(Ui.SettingRow(G.Upload, "Restore a backup", "Adds what's missing; nothing is overwritten.", Ui.Button("Open…", click: () => App.Current.Window.Fire(() => Dialogs.RestoreBackup()))));
+        body.Children.Add(Ui.SettingRow(G.Import, "Import from another app", "Bitwarden, 1Password, Google, Chrome, Firefox, Authy or otpauth:// lists. Importing twice is safe.", Ui.Button("Import…", click: () => App.Current.Window.Fire(() => Dialogs.ImportFrom()))));
 
         Head("About");
         var version = typeof(SettingsView).Assembly.GetName().Version?.ToString(3) ?? "";

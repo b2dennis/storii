@@ -154,6 +154,14 @@ only through the FIDO Credential Exchange flow (see Import).
 - 2026-12-18, Windows Server 2025 (webauthn.dll 10.0.26100.33438): all WebAuthNPlugin* exports are there (final and
   EXPERIMENTAL_ names), but WebAuthNGetApiVersionNumber() returns 1, so the plugin is probably switched off on Server.
   Not installed or tested there (needs a self-signed cert + admin); test on a Windows 11 24H2+ client instead.
+- 2026-12-21, same Server: install try blocked before storii's script ran. Every UAC prompt crashes under RDP
+  (consent.exe 0xc000027b in Windows.UI.Xaml.dll), so neither the Windows SDK (makeappx/signtool) nor the
+  TrustedPeople cert step could be done.
+- 2026-12-21, retried with the admin steps over WinRM (SDK via winget, cert into LocalMachine\TrustedPeople):
+  install-passkeys.ps1 works as written (sparse package storii_2.7.0.0 registered, RunAs skipped once trusted). But
+  WebAuthNPluginAddAuthenticator and WebAuthNPluginGetAuthenticatorState return 0x80004001 E_NOTIMPL: the plugin API
+  is stubbed on Server 2025 26100. The tray shows "Windows didn't add storii: Not implemented". Signature check never
+  reached. Cleaned up (package, both certs). Next test needs a Windows 11 24H2+/25H2 client.
 - (was) BLOCKED on packaging (2026-11-13): WebAuthNPluginAddAuthenticator from an unpackaged exe fails with 0x80073D54
   APPMODEL_ERROR_NO_PACKAGE (tested on 25H2 26200 by another project; Bitwarden only registers from its APPX build).
   storii-tray needs package identity: a sparse package (manifest-only MSIX with windows.comServer, registered by the

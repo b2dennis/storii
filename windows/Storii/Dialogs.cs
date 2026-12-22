@@ -266,16 +266,42 @@ static class Dialogs
         await Win.Try(() => File.WriteAllBytesAsync(file.Path, data), "Backup saved.");
     }
 
-    static bool picking;
+    static Windows.Foundation.IAsyncInfo? pending;
+    static DateTime pendingSince;
 
-    /// <summary>Runs a file picker unless one is already open: double-clicks (or a slow remote session) would
-    /// otherwise stack pickers that open one after another.</summary>
+    /// <summary>Runs a file picker unless one is already opening: double-clicks (or a slow remote session) would
+    /// otherwise stack pickers that open one after another. A picker call that has hung for over 15 seconds without a
+    /// window (seen over Remote Desktop) is cancelled by the next click, which opens a fresh one.</summary>
     static async Task<T?> OnePicker<T>(Func<Windows.Foundation.IAsyncOperation<T>> pick) where T : class
     {
-        if (picking) return null;
-        picking = true;
-        try { return await pick(); }
-        finally { picking = false; }
+        if (pending is not null)
+        {
+            if (DateTime.UtcNow - pendingSince < TimeSpan.FromSeconds(15))
+            {
+                Win.Toast("A file window is already opening. It can take a while over Remote Desktop.");
+                return null;
+            }
+            try { pending.Cancel(); } catch (Exception) { }
+            Win.Toast("The last file window never opened. Trying again.");
+        }
+        Windows.Foundation.IAsyncOperation<T> op;
+        try { op = pick(); }
+        catch (Exception e)
+        {
+            Win.Toast($"The file window didn't open: {e.Message}", error: true);
+            return null;
+        }
+        pending = op;
+        pendingSince = DateTime.UtcNow;
+        try { return await op; }
+        catch (TaskCanceledException) { return null; }
+        catch (OperationCanceledException) { return null; }
+        catch (Exception e)
+        {
+            Win.Toast($"The file window didn't open: {e.Message}", error: true);
+            return null;
+        }
+        finally { if (ReferenceEquals(pending, op)) pending = null; }
     }
 
     /// <summary>Adds what a backup has and the vault doesn't. Nothing is overwritten.</summary>

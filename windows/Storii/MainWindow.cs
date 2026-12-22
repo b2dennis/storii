@@ -208,6 +208,13 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Runs an action, showing a failure as a toast. Returns whether it worked.</summary>
+    /// <summary>Runs a button's task without awaiting it, and shows what went wrong instead of dropping the error.</summary>
+    public async void Fire(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception e) { Toast($"Something went wrong: {e.Message}", error: true); }
+    }
+
     public async Task<bool> Try(Func<Task> action, string? done = null)
     {
         try

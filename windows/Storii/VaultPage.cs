@@ -170,7 +170,7 @@ public sealed class VaultPage : UserControl
         Key(VirtualKey.L, () => Win.Lock());
         Key(VirtualKey.R, () => _ = Win.Sync());
         Key(VirtualKey.F5, () => _ = Win.Sync(), VirtualKeyModifiers.None);
-        Key(VirtualKey.G, () => _ = Dialogs.Generator());
+        Key(VirtualKey.G, () => App.Current.Window.Fire(() => Dialogs.Generator()));
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
 
@@ -221,7 +221,7 @@ public sealed class VaultPage : UserControl
         {
             case "!lock": Win.Lock(); break;
             case "!sync": _ = Win.Sync(); break;
-            case "!generator": _ = Dialogs.Generator(); break;
+            case "!generator": App.Current.Window.Fire(() => Dialogs.Generator()); break;
             case "!newshare": _ = NewShare(); break;
         }
     }
@@ -367,7 +367,7 @@ public sealed class VaultPage : UserControl
         shareHeader = null;
         if (!filter.StartsWith("share:") || Vault.Shares().FirstOrDefault(s => s.Id == filter[6..]) is not { } s) return;
         var who = string.Join(", ", s.Members.Select(m => m.Username));
-        var manage = Ui.Button("Manage", G.People, () => _ = Dialogs.ManageShare(s.Id));
+        var manage = Ui.Button("Manage", G.People, () => App.Current.Window.Fire(() => Dialogs.ManageShare(s.Id)));
         shareHeader = Ui.Card(Ui.Columns((Ui.Star, Ui.Stack(2, Ui.Caption(s.Mine ? "You own this share" : $"Shared by {s.Owner}"), Ui.Text(who, "BodyTextBlockStyle", wrap: true))), (Ui.Auto, manage)), 10);
         listHeader.Children.Insert(1, shareHeader);
     }
