@@ -12,8 +12,8 @@ android {
         applicationId = "sh.base2.storii"
         minSdk = 29
         targetSdk = 37
-        versionCode = 10
-        versionName = "2.7.0"
+        versionCode = 11
+        versionName = "2.8.0"
     }
 
     buildTypes {

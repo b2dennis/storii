@@ -15,8 +15,10 @@ checked against the shared vectors in `../testdata`.
 ```
 dotnet test StoriiCore.Tests
 dotnet build Storii -p:Platform=x64          # or ARM64
-dotnet publish Storii -c Release -p:Platform=x64   # self-contained, in Storii/bin/x64/Release/.../publish
+dotnet publish Storii -c Release -p:Platform=x64 -p:EnableMsixTooling=true   # self-contained, in Storii/bin/x64/Release/.../publish
 ```
+
+`package.ps1` builds the release zips (x64 and ARM64) into `build\windows-app`.
 
 Build from a short path (e.g. `C:\src\storii`): `makepri.exe` doesn't support long paths, and the build fails with
 `PRI175 … cannot find the path specified` when the `obj` path passes 260 characters.

@@ -1,7 +1,8 @@
 BUILD_DIR := "./build/bin"
 EXE := if os() == "windows" { ".exe" } else { "" }
-# The release version; also set in extension/package.json, android/app/build.gradle.kts and ios/project.yml.
-VERSION := "2.7.0"
+# The release version; also set in extension/package.json, android/app/build.gradle.kts, ios/project.yml,
+# windows/Storii/Storii.csproj and the tray's resources (just winres).
+VERSION := "2.8.0"
 
 default: build
 
@@ -66,7 +67,7 @@ image version=VERSION:
   KO_DOCKER_REPO=ghcr.io/b2dennis/storii-api ko build --bare --platform linux/amd64,linux/arm64 --tags {{version}},2 ./cmd/storii-api
 
 # Release files in build/dist: CLI and server for Linux and macOS, the Windows tray app and CLI, the extensions and
-# the Android APK (signed with this machine's debug key, so keep ~/.android/debug.keystore for updates)
+# the Android APK, plus the Windows app when windows/package.ps1's zips are in build/windows-app (APK signed with this machine's debug key, so keep ~/.android/debug.keystore for updates)
 dist version=VERSION: windows extension
   #!/usr/bin/env bash
   set -euo pipefail
@@ -88,6 +89,7 @@ dist version=VERSION: windows extension
   (cd extension/dist/firefox && zip -qr ../../../build/dist/storii-{{version}}-firefox.zip .)
   (cd android && ./gradlew -q assembleRelease) && cp android/app/build/outputs/apk/release/app-release.apk build/dist/storii-{{version}}.apk
   rm -rf build/stage
+  if ls build/windows-app/storii-{{version}}-windows-app-*.zip >/dev/null 2>&1; then cp build/windows-app/storii-{{version}}-windows-app-*.zip build/dist/; else echo "No Windows app zips for {{version}}: run windows/package.ps1 on Windows and copy them to build/windows-app"; fi
   if [ -n "${WEB_EXT_API_KEY:-}" ] || [ -f ~/.config/storii-release/amo.env ]; then just firefox-sign; else echo "No AMO API key: the Firefox extension is only in the unsigned zip"; fi
   cd build/dist && sha256sum * > SHA256SUMS
 

@@ -1,8 +1,8 @@
 # storii
 
 A small, self-hosted, zero-knowledge secret manager: passwords, 2FA codes, API keys and notes. They are filled in
-where you need them by a browser extension and apps for Android, iOS and macOS. Windows gets a tray search, and a
-CLI covers the terminal.
+where you need them by a browser extension and apps for Android, iOS and macOS. Windows gets an
+app and a tray search, and a CLI covers the terminal.
 
 > storii is a personal project and hasn't had a security audit. Read [docs/CRYPTO.md](docs/CRYPTO.md) before
 > trusting it with anything important.
@@ -30,6 +30,7 @@ CLI covers the terminal.
   | Android (Autofill service, apps and browsers)| logins, 2FA codes and cards, with inline keyboard suggestions   | yes                     |
   | iOS / iPadOS (AutoFill credential provider)  | passwords and 2FA codes (iOS 18+), in QuickType and the sheet   | no (iOS doesn't allow it) |
   | macOS (AutoFill credential provider)         | passwords and 2FA codes (macOS 15+) in Safari and apps; menu bar search | no (macOS doesn't allow it) |
+  | Windows app                                  | copies; browse, edit, share, import and back up; unlocks with Windows Hello | yes, by hand            |
   | Windows tray app                             | a hotkey search (Ctrl+Shift+Space) that copies (cards: number, Shift+Enter expiry, Ctrl+Enter CVC); kept out of clipboard history | no            |
   | CLI (Linux, macOS, Windows)                  | copies to the clipboard (cleared after 30 s) or prints          | `storii add`            |
 
@@ -63,6 +64,7 @@ CLI covers the terminal.
 | `extension/`            | browser extension (Manifest V3, plain JS)                                                  |
 | `android/`              | Android app (Kotlin, Compose) with the Autofill service                                    |
 | `ios/`                  | iOS and macOS apps (SwiftUI) with AutoFill extensions; logic in the `ios/StoriiCore` package, which also builds on Linux |
+| `windows/`              | the Windows app (C#, WinUI 3); logic in `windows/StoriiCore`, which also builds on Linux   |
 | `cmd/storii-tray`       | the Windows tray app (Go, Win32); search ranking in `internal/quick`                       |
 | `testdata/vectors.json` | shared crypto, TOTP and matching vectors, checked by the Go, JS, Kotlin and Swift tests     |
 | `api/openapi.yaml`      | the HTTP API                                                                               |
@@ -90,7 +92,7 @@ database and migrate in place.
 
 ## Clients
 
-Ready-made builds of the CLI, the server, the Windows tray app, the browser extensions and the Android app are on the
+Ready-made builds of the CLI, the server, the Windows apps, the browser extensions and the Android app are on the
 [releases page](https://github.com/b2dennis/storii/releases/latest). The server image is `ghcr.io/b2dennis/storii-api:2` (`:latest` is still v1).
 
 **CLI** (or the `storii` binary from a release)
@@ -162,7 +164,12 @@ keychain group `sh.base2.storii.shared`. Then turn on AutoFill from storii's set
 General › AutoFill & Passwords. On the Mac, storii also has a menu bar search: click a secret to copy it, ⌥-click for the
 username. 2FA QR codes are read from a pasted screenshot (⌃⇧⌘4) or an image file there.
 
-**Windows** (10+): run `storii-tray.exe` from `storii-<version>-windows-amd64.zip` (or the ARM zip) in a release;
+**Windows app** (10 1809+): unpack `storii-<version>-windows-app-x64.zip` (or `-arm64`) from a release and run
+`Storii.exe`; nothing else needs installing. It isn't code-signed, so SmartScreen asks once (More info › Run anyway).
+Building it is described in [windows/README.md](windows/README.md). It shares its login and vault file with the tray
+app and the CLI below.
+
+**Windows tray search** (10+): run `storii-tray.exe` from `storii-<version>-windows-amd64.zip` (or the ARM zip) in a release;
 `just windows` builds it too. It isn't code-signed, so SmartScreen asks once (More info › Run anyway). Run it, and
 log in from the window it opens (or use `storii login` first: they share the state file). Ctrl+Shift+Space opens
 the search from anywhere:
